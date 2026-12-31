@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync, copyFileSync, readdirSync } from "nod
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SPORTS, WORDS, THEMES, ASPECTS, DURATIONS, esc } from "../src/engine.mjs";
+import { clubsMarkup } from "./clubs-markup.mjs";
 
 const root=join(dirname(fileURLToPath(import.meta.url)),"..");
 const dist=join(root,"dist");
@@ -64,6 +65,7 @@ function studio(lang){
  '<fieldset id="editor"><legend class="sr">'+L("Edit match","Mérkőzés szerkesztése")+'</legend>'+
  '<details class="import" open><summary>'+L("Quick import from match notes","Gyors importálás a mérkőzés adataiból")+'</summary><label class="field"><span class="hint">'+L("Paste a result such as “Riverside FC 3–1 Northfield SC”. Local rules extract the details; nothing is sent to an AI service.","Illessz be egy eredményt, például: „Városi FC 3–1 Duna SC”. A helyi szabályok olvassák ki az adatokat; semmi nem kerül AI-szolgáltatáshoz.")+'</span><textarea id="notes" rows="3" placeholder="'+L("Riverside FC 3–1 Northfield SC\nCompetition: Regional League","Városi FC 3–1 Duna SC\nBajnokság: Regionális bajnokság")+'"></textarea></label><div class="row wrap"><button type="button" id="parse" class="btn small">'+L("Fill in from notes","Adatok felismerése")+'</button><button type="button" id="prompt" class="btn small ghost">'+L("Show AI prompt","AI-prompt megjelenítése")+'</button></div><div id="prompt-box" hidden><p class="hint">'+L("Optional: copy this prompt into your own AI assistant, then paste its answer above.","Opcionális: másold be ezt a promptot a saját AI-asszisztensedbe, majd illeszd vissza a válaszát felülre.")+'</p><textarea id="prompt-text" rows="6" readonly aria-label="AI prompt"></textarea><button type="button" id="copy-prompt" class="btn small">'+L("Copy prompt","Prompt másolása")+'</button></div></details>'+
 
+ clubsMarkup(lang,field,select,pricing)+
  '<h2><span>01</span>'+L("The teams","A csapatok")+'</h2><div class="grid2">'+
  select("sport",L("Sport","Sportág"),SPORTS.map(s=>[s,w.sports[s]]))+
  '<div class="field"><span class="label">'+L("Samples","Minták")+'</span><button type="button" id="load-sample" class="btn">'+L("Load sport sample","Sportági minta betöltése")+'</button></div></div>'+
@@ -132,7 +134,7 @@ for(const lang of ["en","hu"]){
 
  const plans=[
  ["Free","0",L("Available now","Elérhető most"),[L("Results, fixtures and lineups","Eredmények, mérkőzésnapok és kezdőcsapatok"),L("MP4, WebM, PNG and animated SVG","MP4, WebM, PNG és animált SVG"),L("Optional MatchReel watermark, every current feature is free in the preview","Opcionális MatchReel vízjel, az előzetesben minden meglévő funkció ingyenes")],null],
- ["Pro","6",L("Coming soon","Hamarosan"),[L("Saved club kits and multiple teams","Mentett klubcsomagok és több csapat"),L("Music and sound effects","Zene és hanghatások"),L("Export all formats at once","Minden formátum egyidejű exportálása")],"pro"],
+ ["Pro","6",L("Coming soon","Hamarosan"),[L("Saved club kits and multiple teams — try them now in the free preview","Mentett klubcsomagok és több csapat — az ingyenes előzetesben már kipróbálható"),L("Music and sound effects","Zene és hanghatások"),L("Export all formats at once","Minden formátum egyidejű exportálása")],"pro"],
  [L("Club","Klub"),"19",L("Coming soon","Hamarosan"),[L("Batch rendering for entire rounds","Egy teljes forduló kötegelt renderelése"),L("Shared templates for several coaches","Közös sablonok több edzőnek"),L("League and tournament options","Liga- és tornalehetőségek")],"club"]
  ];
 const compareRows=[
@@ -140,13 +142,13 @@ const compareRows=[
  [L("Results, match days and lineups","Eredmények, mérkőzésnapok és kezdőcsapatok"),"✓","✓","✓"],
  [L("MP4, WebM, PNG and animated SVG","MP4, WebM, PNG és animált SVG"),"✓","✓","✓"],
  [L("MatchReel watermark","MatchReel vízjel"),L("Optional in the free preview","Az ingyenes előzetesben opcionális"),L("Optional in the free preview","Az ingyenes előzetesben opcionális"),L("Optional in the free preview","Az ingyenes előzetesben opcionális")],
- [L("Saved club kits and multiple teams","Mentett klubcsomagok és több csapat"),"—",L("Planned","Tervezett"),L("Planned","Tervezett")],
+ [L("Saved club kits and multiple teams","Mentett klubcsomagok és több csapat"),L("Free in the preview","Az előzetesben ingyenes"),L("Planned; try now","Tervezett; már kipróbálható"),L("Planned; try now","Tervezett; már kipróbálható")],
  [L("Music and sound effects","Zene és hanghatások"),"—",L("Planned","Tervezett"),L("Planned","Tervezett")],
  [L("Export all formats at once","Minden formátum egyidejű exportálása"),"—",L("Planned","Tervezett"),L("Planned","Tervezett")],
  [L("Batch rendering for entire rounds","Teljes fordulók kötegelt renderelése"),"—","—",L("Planned","Tervezett")],
  [L("Shared templates for several coaches","Közös sablonok több edzőnek"),"—","—",L("Planned","Tervezett")]
 ];
- const compare='<section class="section compare-section"><div class="compare-wrap"><table class="compare" id="plan-compare"><caption>'+L("Compare the plans","Csomagok összehasonlítása")+'</caption><thead><tr><th scope="col">'+L("Feature","Funkció")+'</th><th scope="col">'+L("Free","Ingyenes")+'</th><th scope="col">Pro</th><th scope="col">'+L("Club","Klub")+'</th></tr></thead><tbody>'+compareRows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+esc(r[3])+'</td></tr>').join("")+'</tbody></table></div><p class="hint">'+L("Planned features are not available yet. Nothing is locked in the free preview, and no payment is connected.","A tervezett funkciók még nem érhetők el. Az ingyenes előzetesben semmi nincs zárolva, és fizetés nincs bekötve.")+'</p></section>';
+ const compare='<section class="section compare-section"><div class="compare-wrap"><table class="compare" id="plan-compare"><caption>'+L("Compare the plans","Csomagok összehasonlítása")+'</caption><thead><tr><th scope="col">'+L("Feature","Funkció")+'</th><th scope="col">'+L("Free","Ingyenes")+'</th><th scope="col">Pro</th><th scope="col">'+L("Club","Klub")+'</th></tr></thead><tbody>'+compareRows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+esc(r[3])+'</td></tr>').join("")+'</tbody></table></div><p class="hint" id="pricing-clubs"><a href="'+home(lang)+'#club-kits">'+L("Try saving club kits in the studio","Próbáld ki a klubcsomagok mentését a stúdióban")+' →</a></p><p class="hint">'+L("Planned features are not available yet. Nothing is locked in the free preview, and no payment is connected.","A tervezett funkciók még nem érhetők el. Az ingyenes előzetesben semmi nincs zárolva, és fizetés nincs bekötve.")+'</p></section>';
  const priceBody='<section class="page-head"><p class="eyebrow">'+L("PRICING","ÁRAK")+'</p><h1>'+L("Start with the next match.","Kezdd a következő mérkőzéssel.")+'</h1><p class="lead">'+L("The preview is completely free. Paid prices below are planned monthly prices in USD; Pro and Club are not yet available for purchase.","Az előzetes verzió teljesen ingyenes. Az alábbi fizetős árak tervezett havi árak USD-ban; a Pro és a Klub csomag még nem vásárolható meg.")+'</p></section>'+
  '<section class="cards plans">'+plans.map(([name,price,status,features,key])=>'<article class="'+(key==="pro"?"featured":"")+'"><p class="eyebrow">'+status+'</p><h2>'+name+'</h2><div class="price">$'+price+'<small> / '+L("month","hó")+'</small></div><ul>'+features.map(f=>'<li>'+f+'</li>').join("")+'</ul>'+(key?'<a class="btn '+(key==="pro"?"primary":"")+'" data-plan="'+key+'" href="#interest">'+L("I'm interested","Érdekel")+'</a>':'<a class="btn" href="'+home(lang)+'#studio">'+L("Open studio","Stúdió megnyitása")+'</a>')+'</article>').join("")+'</section>'+
  compare+

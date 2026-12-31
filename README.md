@@ -11,6 +11,7 @@ Böngészőben futó mérkőzésvideó-készítő sportegyesületeknek, edzőkne
 - Magyar és angol mérkőzésleírás helyi, szabályalapú feldolgozása. Ez nem online AI-szolgáltatás; külső AI-asszisztenshez másolható prompt is van.
 - Legfeljebb 50 mérkőzés betöltése CSV-ből és kiválasztása egyenkénti rendereléshez.
 - Klublogók, háttérfotó, csapatszínek, támogató, négy stílus és négy képarány.
+- Legfeljebb 20 mentett klubcsomag a böngészőben: csapatnév, szín, logó, támogató, stílus és kezdőcsapat. Hazai vagy vendégcsapatként alkalmazható, importáláskor automatikusan felismerhető, és JSON-fájlba menthető.
 - Angol és magyar kezelőfelület és videófeliratok.
 - Export: hang nélküli MP4 (WebCodecs H.264), WebM, PNG, animált SVG, posztszöveg és projekt JSON.
 - Árazási oldal tervezett Pro és Klub csomagokkal. Fizetés nincs bekötve; az érdeklődés csak a böngészőben mentődik.

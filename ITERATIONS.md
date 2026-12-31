@@ -16,3 +16,13 @@
 - Javítva az export utáni ajánlat szövege: a kötegelt renderelés a Klub csomaghoz került.
 - Tesztek: 2 új HTTP-teszt és 2 új headless Chrome UI-teszt. `npm run build && npm test` — **49/49 sikeres**.
 - Következő lépések: mentett klubcsomagok helyi tárolása (a Pro fő ígérete); a CSV-ből importált forduló kötegelt renderelése ZIP-be (Klub); további sportági SEO landing oldalak (kosárlabda, röplabda, futsal) GYIK-kal és strukturált adatokkal; valódi várólista csak Ábel jóváhagyásával.
+
+## 2. iteráció · 2026-12-31 (csütörtök) · Mentett klubcsomagok
+
+- Kiinduló állapot: az élő oldal HTTP 200-at adott; a helyi build és a tesztek sikeresek (49/49). A böngésző csak az aktuális projektet őrizte meg, így több csapat arculata között nem lehetett gyorsan váltani.
+- Változás: a Pro csomag fő ígéreteként elkészültek a mentett klubcsomagok az angol és magyar stúdióban. Legfeljebb 20 csapat menthető helyben a böngészőben: csapatnév, szín, logó, háttérfotó, támogató, közösségi név, sportág, stílus, formátum és a hazai csapat játékosai. A funkció az előzetesben ingyenes, nem küld adatot és nem igényel fizetést.
+- A csomag hazai vagy vendégcsapatként is alkalmazható, miközben az aktuális mérkőzés eredménye és időpontja megmarad; az alkalmazás visszavonható. A csomagok frissíthetők, törölhetők, JSON-fájlba menthetők és visszatölthetők.
+- Mérkőzésadatok és CSV importálásakor a program a csapatnév alapján automatikusan alkalmazza a mentett arculatot; ez kikapcsolható, és az importban kifejezetten megadott sportág megmarad. Tele tárhely, hibás fájl vagy sérült tárolt adat esetén hibaüzenet jelenik meg, és a meglévő adatok nem íródnak felül észrevétlenül.
+- Az angol és magyar árazási oldal jelzi, hogy a klubcsomagok az ingyenes előzetesben már kipróbálhatók, és közvetlenül a stúdió megfelelő részére hivatkozik. Fizetés továbbra sincs bekötve.
+- Tesztek: 6 új egységteszt, 1 új HTTP-teszt és 3 új headless Chrome UI-teszt. `npm run build && npm test` — **59/59 sikeres** (18 egységteszt + 18 build/HTTP + 23 headless Chrome UI). Asztali és mobil képernyőkép ellenőrizve.
+- Következő lépések: a CSV-ből importált forduló kötegelt renderelése ZIP-be (Klub); további sportági SEO landing oldalak (kosárlabda, röplabda, futsal) GYIK-kal és strukturált adatokkal; beépített zene és hanghatások; valódi várólista csak Ábel jóváhagyásával.

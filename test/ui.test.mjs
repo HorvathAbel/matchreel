@@ -336,4 +336,101 @@ test("UI: pricing comparison table is visible", async () => {
   await open("/");
 });
 
+const clearClubs=async(path="/")=>{await open(path);await ev("localStorage.removeItem('matchreel.clubs.v1')");await open(path);await reset();};
+const storedClubs=()=>ev("JSON.parse(localStorage.getItem('matchreel.clubs.v1')||'{\"clubs\":[]}').clubs");
+
+test("UI: save, persist, update and apply multiple club kits",async()=>{
+ await clearClubs();
+ await ev('(async()=>{const m=await import("/assets/engine.mjs");const c=document.createElement("canvas");c.width=40;c.height=40;c.getContext("2d").fillRect(0,0,40,40);await matchreel.setProject({...m.sampleProject("hu","result","tennis"),homeColor:"#123456",homeLogo:c.toDataURL("image/png"),sponsor:"Helyi pékség",handle:"@klub",theme:"neon",away:"<img src=x onerror=alert(1)>",awayColor:"#ff0000"});document.getElementById("club-kits").open=true;})()');
+ const original=await get();
+ await set("club-name","U15","input");
+ assert.deepEqual(await get(),original);
+ await click("club-save");
+ await set("club-side","away");await click("club-save");
+ assert.equal((await storedClubs()).length,2);
+ assert.equal(await ev("document.querySelectorAll('#club-select img').length+document.querySelectorAll('#club-preview img[src=x]').length"),0);
+ await open("/hu/");
+ assert.equal(await ev("document.getElementById('club-count').textContent"),"(2)");
+ await reset();
+ const current=await get();
+ await set("club-select","u15");
+ await click("club-apply-home");
+ await waitFor("document.getElementById('club-status').textContent.includes('Klubcsomag alkalmazva')");
+ let p=await get();
+ for(const k of ["home","homeColor","homeLogo","sponsor","handle","sport","theme","players"])assert.deepEqual(p[k],original[k],k);
+ for(const k of ["homeScore","awayScore","date","away"])assert.deepEqual(p[k],current[k],k);
+ assert.equal(await ev("document.getElementById('sponsor').value"),"Helyi pékség");
+ if(shots){await ev("document.getElementById('club-kits').open=true;document.getElementById('club-kits').scrollIntoView({behavior:'instant',block:'start'})");await shot("club-kits-desktop");}
+ await click("club-undo");await waitFor("matchreel.getProject().home==='Riverside FC'");
+ await click("club-apply-away");await waitFor("!document.getElementById('club-undo').hidden");
+ assert.equal((await get()).away,original.home);
+ assert.equal((await get()).awayLogo,original.homeLogo);
+ await click("club-apply-home");await sleep(200);
+ await set("sponsor","Új támogató");await set("club-name","U15");
+ await click("club-save");
+ const kits=await storedClubs();
+ assert.equal(kits.length,2);assert.equal(kits.find(k=>k.name==="U15").sponsor,"Új támogató");
+});
+
+test("UI: imported notes and CSV use saved club kits automatically",async()=>{
+ await clearClubs();
+ await ev('(async()=>{const m=await import("/assets/engine.mjs");await matchreel.setProject({...m.sampleProject(),home:"Alpha Club",homeColor:"#112233",sponsor:"Alpha Sponsor",theme:"paper"});document.getElementById("club-save").click();await matchreel.setProject({...m.sampleProject(),home:"Beta Club",homeColor:"#445566",sponsor:"Beta Sponsor"});document.getElementById("club-save").click();})()');
+ await reset();
+ await set("notes","Unknown FC 2–1 beta club","input");await click("parse");
+ await waitFor("matchreel.getProject().away==='Beta Club'");
+ let p=await get();assert.equal(p.awayColor,"#445566");assert.equal(p.sponsor,"Beta Sponsor");assert.equal(p.homeScore,2);
+ await upload("csv","matches.csv",["home,away,home_score,away_score,sport","Alpha Club,Beta Club,3,0,futsal",""].join("\n"),"text/csv");
+ await waitFor("matchreel.getProject().home==='Alpha Club'");
+ p=await get();
+ assert.equal(p.homeColor,"#112233");assert.equal(p.awayColor,"#445566");assert.equal(p.sponsor,"Alpha Sponsor");assert.equal(p.sport,"futsal");
+ await ev("(()=>{const e=document.getElementById('club-auto');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await reset();
+ await set("notes","Alpha Club 1–0 Other FC","input");await click("parse");
+ await waitFor("matchreel.getProject().home==='Alpha Club'");
+ assert.equal((await get()).sponsor,"");
+ await open("/");
+ assert.equal(await ev("document.getElementById('club-auto').checked"),false);
+});
+
+test("UI: club kit backup, deletion and storage errors",async()=>{
+ await clearClubs();
+ await set("club-name","First");await click("club-save");
+ const backup=await exported("club-export");
+ assert.equal(backup.name,"matchreel-club-kits.json");
+ const content=backup.bytes.toString();
+ assert.equal(JSON.parse(content).clubs.length,1);
+ await click("club-delete");assert.equal((await storedClubs()).length,1);
+ await click("club-delete-no");assert.equal((await storedClubs()).length,1);
+ await click("club-delete");await click("club-delete-yes");
+ assert.equal((await storedClubs()).length,0);
+ assert.equal(await ev("document.getElementById('club-library').hidden"),true);
+ await upload("club-import","clubs.json",content,"application/json");
+ await waitFor("document.getElementById('club-count').textContent==='(1)'");
+ await upload("club-import","bad.json",JSON.stringify({app:"matchreel-clubs",version:1,clubs:[{name:"Bad",team:"Bad",logo:"data:image/png;base64,AAAA"}]}),"application/json");
+ await waitFor("document.getElementById('club-status').classList.contains('error')");
+ assert.equal((await storedClubs()).length,1);
+ await ev("(()=>{const orig=Storage.prototype.setItem;window.__restoreStorage=()=>{Storage.prototype.setItem=orig;};Storage.prototype.setItem=function(k,v){if(k==='matchreel.clubs.v1')throw new DOMException('Full','QuotaExceededError');return orig.call(this,k,v);};})()");
+ await set("club-name","Second");await click("club-save");
+ await ev("window.__restoreStorage()");
+ assert.equal((await storedClubs()).length,1);
+ assert.equal(await ev("document.getElementById('club-status').classList.contains('error')"),true);
+ await ev("localStorage.setItem('matchreel.clubs.v1','broken')");
+ await open("/hu/#club-kits");
+ assert.equal(await ev("document.getElementById('club-kits').open"),true);
+ assert.equal(await ev("document.getElementById('club-reset').hidden"),false);
+ assert.equal(await ev("localStorage.getItem('matchreel.clubs.v1')"),"broken");
+ await click("club-reset");
+ assert.equal(await ev("localStorage.getItem('matchreel.clubs.v1')"),null);
+ await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await open("/hu/#club-kits");
+ await set("home","Nagyonhosszúcsapatnév".repeat(2));await click("club-save");
+ assert.equal(await ev("document.documentElement.scrollWidth<=window.innerWidth"),true);
+ await ev("document.getElementById('club-kits').scrollIntoView({behavior:'instant',block:'start'})");
+ await shot("club-kits-mobile");
+ await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+ await ev("localStorage.clear()");
+ await open("/");
+});
+
+
 test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));

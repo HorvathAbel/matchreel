@@ -1,4 +1,6 @@
 import { SPORTS, MODES, sampleProject, validateProject, importProject, parseMatchText, applyParsed, eventsToText, parseEvents, outputSize, timeline, caption, aiPrompt, parseCSV } from "./engine.mjs";
+import { WORDS } from "./engine.mjs";
+import { CLUBS_KEY, CLUB_BACKUP_LIMIT, clubKey, captureClub, readClubs, writeClubs, putClub, deleteClub, mergeClubs, applyClub, matchClubs, parseClubs, serializeClubs } from "./clubs.mjs";
 import { renderFrame, toAnimatedSVG } from "./renderer.mjs";
 import { renderVideo, compressImage, loadImage, canvasBlob, Cancelled } from "./export.mjs";
 
@@ -146,11 +148,12 @@ function loop(now){
 }
 
 $("editor").addEventListener("input",e=>{
- if(!e.target.closest("#editor"))return;
+ if(!e.target.closest("#editor")||e.target.closest("#club-kits"))return;
  if(["notes","prompt-text"].includes(e.target.id)||e.target.type==="file")return;
  readForm();changed(true);
 });
 $("editor").addEventListener("change",e=>{
+ if(e.target.closest("#club-kits"))return;
  if(["notes","prompt-text"].includes(e.target.id)||e.target.type==="file")return;
  readForm();changed(true);
 });
@@ -167,10 +170,11 @@ $("load-sample").addEventListener("click",async()=>{
 $("parse").addEventListener("click",async()=>{
  try{
  const parsed=parseMatchText($("notes").value);
- const next=applyParsed(project,parsed);
+ let next=applyParsed(project,parsed);
  if(parsed.mode==="fixture"||(!parsed.mode&&(parsed.home||parsed.away)))next.mode=parsed.mode||"fixture";
+ const auto=clubsForImport(next,parsed);next=auto.project;
  await setProject(next);
- if(valid)status(L("Match details imported. Check them before downloading.","Mérkőzésadatok importálva. Letöltés előtt ellenőrizd őket."));
+ if(valid)status(L("Match details imported. Check them before downloading.","Mérkőzésadatok importálva. Letöltés előtt ellenőrizd őket.")+(auto.matched.length?" "+L("Club kit: ","Klubcsomag: ")+auto.matched.join(", "):""));
  }catch(e){fail(e);}
 });
 $("prompt").addEventListener("click",()=>{
@@ -242,9 +246,9 @@ $("csv-sample").addEventListener("click",()=>{
 async function selectCSV(i){
  if(busy)return;
  const row=csvRows[i];if(!row)return;
- const next=applyParsed(project,row);
- await setProject(next);
- if(valid)status(L("Imported match ","Betöltött mérkőzés: ")+(i+1)+" / "+csvRows.length);
+ const auto=clubsForImport(applyParsed(project,row),row);
+ await setProject(auto.project);
+ if(valid)status(L("Imported match ","Betöltött mérkőzés: ")+(i+1)+" / "+csvRows.length+(auto.matched.length?" · "+L("Club kit: ","Klubcsomag: ")+auto.matched.join(", "):""));
 }
 $("csv").addEventListener("change",async e=>{
  const f=e.target.files?.[0];if(!f)return;
@@ -259,6 +263,157 @@ $("csv").addEventListener("change",async e=>{
  e.target.value="";
 });
 $("csv-select").addEventListener("change",()=>selectCSV(Number($("csv-select").value)));
+
+// Saved club kits: stored only in this browser.
+Object.assign(errors,{
+ invalid_clubs:L("This is not a valid MatchReel club kits file.","Ez nem érvényes MatchReel klubcsomag-fájl."),
+ club_missing_team:L("Enter the name of the team you want to save.","Add meg a menteni kívánt csapat nevét."),
+ club_limit:L("You can save up to 20 club kits. Delete a kit or update an existing one.","Legfeljebb 20 klubcsomag menthető. Törölj egyet, vagy frissíts egy meglévőt."),
+ club_storage:L("Could not save the club kits in this browser. Storage may be full or disabled; your previous kits are unchanged. Try removing a background photo or downloading a backup.","Nem sikerült menteni a klubcsomagokat ebben a böngészőben. Lehet, hogy megtelt vagy le van tiltva a tárhely; a korábbi csomagok nem változtak. Próbáld eltávolítani a háttérfotót, vagy tölts le biztonsági mentést.")
+});
+let clubState={auto:true,clubs:[]},clubUndo=null,clubApplying=false;
+function clubStatus(text,error=false){$("club-status").textContent=text;$("club-status").classList.toggle("error",error);}
+function clubFail(e){clubStatus(errors[e?.message]||(L("Something went wrong: ","Hiba történt: ")+(e?.message||String(e))),true);}
+function selectedClub(){return clubState.clubs.find(c=>clubKey(c.name)===$("club-select").value)||null;}
+function renderClubs(selected=$("club-select").value){
+ const clubs=clubState.clubs;
+ $("club-select").replaceChildren(...clubs.map(c=>new Option(c.name,clubKey(c.name))));
+ if(clubs.some(c=>clubKey(c.name)===selected))$("club-select").value=selected;
+ else if(clubs.length)$("club-select").value=clubKey(clubs[clubs.length-1].name);
+ $("club-count").textContent=clubs.length?"("+clubs.length+")":"";
+ $("club-library").hidden=!clubs.length;
+ $("club-export").disabled=!clubs.length;
+ $("club-auto").checked=clubState.auto!==false;
+ $("club-confirm").hidden=true;
+ const c=selectedClub(),box=$("club-preview");
+ box.replaceChildren();
+ if(c){
+  const swatch=document.createElement("span");swatch.className="club-swatch";swatch.style.background=c.color;
+  box.append(swatch);
+  if(c.logo){const im=document.createElement("img");im.src=c.logo;im.alt="";box.append(im);}
+  const text=document.createElement("span");
+  text.textContent=[c.team,WORDS[lang].sports[c.sport],c.sponsor?L("Sponsor: ","Támogató: ")+c.sponsor:"",c.handle].filter(Boolean).join(" · ");
+  box.append(text);
+ }
+}
+function refreshClubs(selected=$("club-select").value){
+ try{
+  clubState=readClubs(localStorage);
+  $("club-reset").hidden=true;
+  renderClubs(selected);
+  return true;
+ }catch(e){
+  clubState={auto:true,clubs:[]};renderClubs();
+  if(["invalid_clubs","club_limit","club_missing_team","image_too_large"].includes(e.message)){
+   $("club-reset").hidden=false;
+   clubStatus(L("The saved club kits could not be read. Remove the unreadable data to start again.","A mentett klubcsomagokat nem sikerült beolvasni. Újrakezdéshez távolítsd el az olvashatatlan adatokat."),true);
+  }else clubStatus(L("Browser storage is unavailable, so club kits cannot be saved here.","A böngésző tárhelye nem érhető el, ezért itt nem menthetők klubcsomagok."),true);
+  return false;
+ }
+}
+function storeClubs(next,selected=$("club-select").value){
+ writeClubs(localStorage,next);
+ clubState=next;renderClubs(selected);
+}
+function clubAction(fn){
+ return async e=>{
+  if(busy){clubStatus(L("Wait for the export to finish.","Várd meg az exportálás végét."),true);return;}
+  try{await fn(e);}catch(err){clubFail(err);}
+ };
+}
+$("club-save").addEventListener("click",clubAction(()=>{
+ if(!refreshClubs())return;
+ readForm();
+ const c=captureClub(project,$("club-side").value,$("club-name").value);
+ const exists=clubState.clubs.some(x=>clubKey(x.name)===clubKey(c.name));
+ storeClubs(putClub(clubState,c),clubKey(c.name));
+ $("club-name").value="";
+ clubStatus(exists?L("Club kit updated: ","Klubcsomag frissítve: ")+c.name:L("Club kit saved: ","Klubcsomag mentve: ")+c.name);
+}));
+$("club-select").addEventListener("change",()=>renderClubs());
+for(const side of ["home","away"]){
+ $("club-apply-"+side).addEventListener("click",clubAction(async()=>{
+  if(clubApplying)return;
+  if(!refreshClubs())return;
+  const c=selectedClub();if(!c)return;
+  clubApplying=true;
+  try{
+   readForm();
+   await decodeImages(applyClub(project,c,side));
+   if(busy)return;
+   readForm();
+   const before=structuredClone(project);
+   await setProject(applyClub(project,c,side),{time});
+   clubUndo={before,after:JSON.stringify(project)};
+   $("club-undo").hidden=false;
+   const text=L("Club kit applied: ","Klubcsomag alkalmazva: ")+c.name;
+   clubStatus(text);if(valid)status(text);
+  }finally{clubApplying=false;}
+ }));
+}
+$("club-undo").addEventListener("click",clubAction(async()=>{
+ if(!clubUndo)return;
+ const u=clubUndo;clubUndo=null;$("club-undo").hidden=true;
+ if(JSON.stringify(project)!==u.after){
+  clubStatus(L("The match has changed since the kit was applied, so it was not restored.","A csomag alkalmazása óta megváltozott a mérkőzés, ezért nem állítottuk vissza."),true);return;
+ }
+ await setProject(u.before,{time});
+ clubStatus(L("Previous match restored.","Az előző mérkőzés visszaállítva."));
+}));
+$("club-delete").addEventListener("click",clubAction(()=>{
+ const c=selectedClub();if(!c)return;
+ $("club-confirm").dataset.name=c.name;
+ $("club-confirm-text").textContent=L("Delete this club kit: ","Törlöd ezt a klubcsomagot: ")+c.name+"?";
+ $("club-confirm").hidden=false;
+}));
+$("club-delete-no").addEventListener("click",()=>{$("club-confirm").hidden=true;});
+$("club-delete-yes").addEventListener("click",clubAction(()=>{
+ const name=$("club-confirm").dataset.name;
+ if(!refreshClubs())return;
+ storeClubs(deleteClub(clubState,name));
+ clubStatus(L("Club kit deleted: ","Klubcsomag törölve: ")+name);
+}));
+$("club-auto").addEventListener("change",clubAction(()=>{
+ const checked=$("club-auto").checked;
+ if(!refreshClubs())return;
+ try{storeClubs({...clubState,auto:checked});clubStatus(checked?L("Saved kits will be used automatically for imports.","Az importálás automatikusan használja a mentett csomagokat."):L("Automatic use of club kits is off.","A klubcsomagok automatikus használata kikapcsolva."));}
+ catch(e){$("club-auto").checked=clubState.auto!==false;throw e;}
+}));
+$("club-export").addEventListener("click",clubAction(()=>{
+ if(!refreshClubs()||!clubState.clubs.length)return;
+ download(new Blob([serializeClubs(clubState)],{type:"application/json"}),"matchreel-club-kits.json");
+ clubStatus(L("Club kits backup downloaded.","Klubcsomagok biztonsági mentése letöltve."));
+}));
+$("club-import").addEventListener("change",async e=>{
+ const f=e.target.files?.[0];if(!f)return;
+ try{
+  if(busy)throw new Error(L("Wait for the export to finish.","Várd meg az exportálás végét."));
+  if(f.size>CLUB_BACKUP_LIMIT)throw new Error("invalid_clubs");
+  const incoming=parseClubs(await f.text());
+  for(const c of incoming.clubs)await decodeImages({homeLogo:c.logo,photo:c.photo});
+  if(busy)throw new Error(L("Wait for the export to finish.","Várd meg az exportálás végét."));
+  if(!refreshClubs())return;
+  storeClubs(mergeClubs(clubState,incoming),incoming.clubs.length?clubKey(incoming.clubs[incoming.clubs.length-1].name):undefined);
+  clubStatus(L("Club kits imported: ","Importált klubcsomagok száma: ")+incoming.clubs.length);
+ }catch(err){clubFail(err);}
+ finally{e.target.value="";}
+});
+$("club-reset").addEventListener("click",clubAction(()=>{
+ localStorage.removeItem(CLUBS_KEY);
+ if(refreshClubs())clubStatus(L("Unreadable club kits removed.","Olvashatatlan klubcsomagok eltávolítva."));
+}));
+window.addEventListener("storage",e=>{if(e.key===CLUBS_KEY||e.key===null)refreshClubs();});
+function clubsForImport(next,parsed){
+ if(!refreshClubs())return {project:next,matched:[]};
+ return matchClubs(next,clubState,parsed);
+}
+function openClubsFromHash(){
+ if(location.hash==="#club-kits"){
+  $("club-kits").open=true;
+  $("club-kits").scrollIntoView({behavior:"instant",block:"start"});
+ }
+}
+window.addEventListener("hashchange",openClubsFromHash);
 
 $("play").addEventListener("click",()=>{
  if(!playing&&time>=project.duration)time=0;
@@ -345,6 +500,8 @@ async function init(){
  await document.fonts?.ready;
  draw();
  requestAnimationFrame(loop);
+ refreshClubs();
+ openClubsFromHash();
  window.matchreel.ready=true;
 }
 window.matchreel={

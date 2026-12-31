@@ -22,7 +22,7 @@ for(const path of paths)test("HTTP: page "+path,async()=>{
  if(existsSync("dist"+path+"index.html"))assert.equal(html,readFileSync("dist"+path+"index.html","utf8"));
 });
 test("HTTP: scripts, styles and favicon",async()=>{
- for(const f of ["app.js","engine.mjs","renderer.mjs","export.mjs","mp4mux.mjs","pricing.js","styles.css","favicon.svg"]){
+ for(const f of ["app.js","engine.mjs","clubs.mjs","renderer.mjs","export.mjs","mp4mux.mjs","pricing.js","styles.css","favicon.svg"]){
  const r=await fetch(base+"/assets/"+f);assert.equal(r.status,200,f);
  if(f.endsWith(".js")||f.endsWith(".mjs"))assert.match(r.headers.get("content-type"),/javascript/);
  assert.equal(await r.text(),readFileSync("dist/assets/"+f,"utf8"),f);
@@ -70,5 +70,13 @@ test("HTTP: pricing contains no checkout or payment fields",async()=>{
  const h=await(await fetch(base+p)).text();
  assert.match(h,/interest-form/);
  assert.doesNotMatch(h,/stripe\.com|lemonsqueezy\.com|type="email"|autocomplete="cc-/i);
+ }
+});
+test("HTTP: club kits are available in English and Hungarian and linked from pricing",async()=>{
+ for(const [p,label,price] of [["/","Saved club kits","/pricing/"],["/hu/","Mentett klubcsomagok","/hu/pricing/"]]){
+ const h=await(await fetch(base+p)).text();
+ assert.match(h,/id="club-kits"/);assert.ok(h.includes(label),label);
+ const pr=await(await fetch(base+price)).text();
+ assert.ok(pr.includes('href="'+p+'#club-kits"'),price);
  }
 });

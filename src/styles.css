@@ -154,3 +154,17 @@ footer .fine{width:100%;border-top:1px solid #263a32;padding-top:18px;margin:0}
  .grid3 .btn{padding:6px 4px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+
+.club-kits{background:#0d1c16;border:1px solid #2c4336;border-radius:10px;padding:14px;scroll-margin-top:20px}
+.club-kits[open]>summary{margin-bottom:6px}
+.club-count{color:#d7ff3f;font-weight:600}
+.club-preview{display:flex;align-items:center;gap:9px;margin:0 0 12px;font-size:13px;color:#dce5d9;min-width:0;overflow-wrap:anywhere}
+.club-preview img{width:32px;height:32px;object-fit:contain;flex:none}
+.club-swatch{width:18px;height:18px;border:1px solid #6c8978;border-radius:50%;flex:none}
+.club-confirm{margin-top:12px;padding:10px 12px;border:1px solid #8a5145;border-radius:8px}
+.club-save{border-top:1px solid #2c4336;margin-top:12px;padding-top:12px}
+.club-backup{margin-top:12px}
+.club-status{color:#d7ff3f;overflow-wrap:anywhere}
+.club-status:empty{display:none}
+.club-status.error{color:#ff9b85}
+.club-kits a,#pricing-clubs a{color:#d7ff3f}
