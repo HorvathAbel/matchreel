@@ -56,6 +56,7 @@ function updateVisibility(){
  document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===project.mode)));
  document.querySelectorAll("[data-show]").forEach(e=>e.hidden=e.dataset.show!==project.mode);
  document.querySelectorAll("[data-remove]").forEach(e=>e.hidden=!project[e.dataset.remove]);
+ $("watermark-pitch").hidden=project.watermark!==false;
 }
 function persist(){
  try{localStorage.setItem(STORE,JSON.stringify(validateProject(project)));}catch{

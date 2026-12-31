@@ -62,7 +62,16 @@ input[type=file]::file-selector-button{background:#22392d;border:1px solid #3b53
 .link{background:none;border:0;color:#d7ff3f;padding:4px 0;font-size:12px;text-align:left}
 .remove{margin-bottom:3px}
 .row{display:flex;align-items:center;gap:9px}.wrap{flex-wrap:wrap}.between{justify-content:space-between}
-.check{display:flex;gap:9px;align-items:center;font-size:13px;margin:16px 0 20px;cursor:pointer}
+.check{display:flex;gap:9px;align-items:center;font-size:13px;margin:16px 0 6px;cursor:pointer}
+.watermark-note{margin:0 0 12px}
+.watermark-pitch{margin:0 0 16px;padding:10px 12px;border:1px solid #667d35;border-radius:8px;background:#1c3020;font-size:13px;color:#c6d3c6}
+.watermark-pitch a{color:#d7ff3f;white-space:nowrap}
+.compare-wrap{overflow-x:auto;margin:8px 0 24px}
+.compare{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}
+.compare caption{text-align:left;font-weight:700;font-size:18px;margin-bottom:10px}
+.compare th,.compare td{padding:10px 12px;border-bottom:1px solid #2a3d33;text-align:left;vertical-align:top}
+.compare thead th{color:#d7ff3f;font-size:13px;letter-spacing:.04em}
+.compare tbody th{font-weight:600}
 input[type=checkbox]{accent-color:#d7ff3f;width:16px;height:16px}
 .project-actions{border-top:1px solid #2c4336;padding-top:18px}
 .csv[open]>:not(summary){margin-top:12px}

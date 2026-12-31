@@ -315,4 +315,25 @@ test("UI: pricing interest is saved and cleared locally", async () => {
   assert.equal(await ev("localStorage.getItem('matchreel.interest.v1')"),null);
 });
 
+test("UI: turning off the watermark shows the planned Pro and Club pitch", async () => {
+  await open("/");
+  await reset();
+  assert.equal(await ev("document.getElementById('watermark-pitch').hidden"), true);
+  await ev("(()=>{const e=document.getElementById('watermark');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await sleep(100);
+  assert.equal((await get()).watermark, false);
+  assert.equal(await ev("document.getElementById('watermark-pitch').hidden"), false);
+  assert.equal(await ev("document.getElementById('watermark-pitch-link').getAttribute('href')"), "/pricing/#interest");
+  await ev("(()=>{const e=document.getElementById('watermark');e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await sleep(100);
+  assert.equal(await ev("document.getElementById('watermark-pitch').hidden"), true);
+});
+
+test("UI: pricing comparison table is visible", async () => {
+  await open("/hu/pricing/");
+  assert.equal(await ev("document.querySelectorAll('#plan-compare tbody tr').length"), 9);
+  assert.match(await ev("document.getElementById('plan-compare').textContent"), /19 \$ \/ hó/);
+  await open("/");
+});
+
 test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));

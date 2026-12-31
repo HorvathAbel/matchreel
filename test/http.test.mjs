@@ -45,6 +45,23 @@ test("HTTP: sitemap, robots and llms.txt",async()=>{
  assert.equal(((await s.text()).match(/<loc>/g)||[]).length,paths.length);
  for(const p of ["/robots.txt","/llms.txt"]){const r=await fetch(base+p);assert.equal(r.status,200);assert.match(await r.text(),p.includes("robots")?/Sitemap/:/MatchReel/);}
 });
+test("HTTP: pricing compares Free, Pro and Club plans",async()=>{
+ for(const [p,caption] of [["/pricing/","Compare the plans"],["/hu/pricing/","Csomagok összehasonlítása"]]){
+ const h=await(await fetch(base+p)).text();
+ assert.match(h,/id="plan-compare"/);
+ assert.ok(h.includes(caption),caption);
+ assert.match(h,/\$6 \/ month \(planned\)|6 \$ \/ hó \(tervezett\)/);
+ assert.match(h,/\$19 \/ month \(planned\)|19 \$ \/ hó \(tervezett\)/);
+ }
+});
+test("HTTP: studio explains the optional watermark and links to planned plans",async()=>{
+ for(const [p,href] of [["/","/pricing/#interest"],["/hu/","/hu/pricing/#interest"]]){
+ const h=await(await fetch(base+p)).text();
+ assert.match(h,/id="watermark-note"/);
+ assert.match(h,/id="watermark-pitch" hidden/);
+ assert.ok(h.includes('id="watermark-pitch-link" href="'+href+'"'),href);
+ }
+});
 test("HTTP: missing page returns 404",async()=>{
  assert.equal((await fetch(base+"/this-page-does-not-exist")).status,404);
 });
