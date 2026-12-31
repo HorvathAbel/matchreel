@@ -1,0 +1,318 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startServer } from "../scripts/serve.mjs";
+
+const chrome = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find(p => p && existsSync(p));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let server, base, proc, ws, send, profile;
+const errors = [];
+const shots = process.env.SHOT_DIR;
+
+before(async () => {
+  assert.ok(chrome, "Chrome or Chromium is required for UI tests");
+  if (process.env.TEST_BASE_URL) base = process.env.TEST_BASE_URL.replace(/\/$/, "");
+  else {
+    execFileSync("node", ["scripts/build.mjs"], { stdio: "pipe" });
+    server = await startServer(0);
+    base = "http://127.0.0.1:" + server.address().port;
+  }
+  profile = mkdtempSync(join(tmpdir(), "matchreel-ui-"));
+  proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--autoplay-policy=no-user-gesture-required", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1440,1100", "about:blank"], { stdio: "ignore" });
+  let port;
+  for (let i = 0; i < 100 && !port; i++) {
+    try { port = Number(readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]); } catch {}
+    if (!port) await sleep(100);
+  }
+  assert.ok(port, "Chrome started");
+  const target = (await (await fetch("http://127.0.0.1:" + port + "/json")).json()).find(x => x.type === "page");
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  let id = 0; const pending = new Map();
+  ws.onmessage = m => {
+    const d = JSON.parse(m.data);
+    if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
+    if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
+  };
+  send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  await send("Runtime.enable"); await send("Page.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: 'window.__downloads=[]; const oc=HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click=function(){if(this.download){const d={name:this.download};window.__downloads.push(d);fetch(this.href).then(r=>r.blob()).then(async b=>{const u=new Uint8Array(await b.arrayBuffer());let s="";for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));d.type=b.type;d.size=b.size;d.base64=btoa(s);});return;}return oc.call(this);};' });
+  await open("/");
+});
+after(async () => {
+  try { ws?.close(); } catch {}
+  if (proc) proc.kill();
+  if (server) server.close();
+  await sleep(200);
+  if (profile) { try { rmSync(profile, { recursive: true, force: true }); } catch {} }
+});
+
+async function ev(expression) {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) throw new Error("evaluate failed: " + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text));
+  return r.result?.result?.value;
+}
+async function open(path) {
+  await send("Page.navigate", { url: "about:blank" });
+  await sleep(50);
+  await send("Page.navigate", { url: base + path });
+  for (let i = 0; i < 150; i++) {
+    await sleep(100);
+    if (await ev('document.readyState === "complete" && location.href === ' + JSON.stringify(new URL(base + path).href) + (path.includes("pricing") ? "" : ' && !!window.matchreel?.ready'))) return;
+  }
+  throw new Error("Page did not load: " + path);
+}
+const get = () => ev("window.matchreel.getProject()");
+const click = id => ev('document.getElementById(' + JSON.stringify(id) + ').click()');
+const set = (id, value, event = "change") => ev('(()=>{const e=document.getElementById(' + JSON.stringify(id) + ');e.value=' + JSON.stringify(value) + ';e.dispatchEvent(new Event(' + JSON.stringify(event) + ',{bubbles:true}));})()');
+const shot = async name => {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  const r = await send("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(shots, name + ".png"), Buffer.from(r.result.data, "base64"));
+};
+const canvasData = () => ev("document.getElementById('canvas').toDataURL('image/png')");
+async function upload(id, name, content, type = "text/plain") {
+  await ev('(()=>{const input=document.getElementById(' + JSON.stringify(id) + ');const dt=new DataTransfer();dt.items.add(new File([' + JSON.stringify(content) + '],' + JSON.stringify(name) + ',{type:' + JSON.stringify(type) + '}));input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));})()');
+  await sleep(150);
+}
+async function waitFor(expression, ms = 30000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await ev(expression)) return; await sleep(100); }
+  throw new Error("Timeout: " + expression + " | " + await ev("document.getElementById('status')?.textContent"));
+}
+
+const { sampleProject, timeline } = await import("../src/engine.mjs");
+
+async function exported(id) {
+  const n = await ev("window.__downloads.length");
+  await click(id);
+  await waitFor("window.__downloads.length > " + n + " && !!window.__downloads[" + n + "].base64", 90000);
+  const d = await ev("window.__downloads[" + n + "]");
+  await sleep(100);
+  return { ...d, bytes: Buffer.from(d.base64, "base64") };
+}
+async function importBase64Json(content) {
+  await upload("open-project", "project.json", content, "application/json");
+  await sleep(250);
+}
+const reset = () => ev('(async()=>{const m=await import("/assets/engine.mjs");await matchreel.setProject(m.sampleProject());})()');
+
+test("UI: studio loads and animates the sample", async () => {
+  const p = await get();
+  assert.equal(p.home, "Riverside FC");
+  assert.equal(p.homeScore, 3);
+  await shot("desktop");
+  await ev("matchreel.seek(0.2)");
+  const a = await canvasData();
+  await ev("matchreel.seek(3)");
+  assert.notEqual(a, await canvasData());
+  const colors = await ev('(()=>{const c=document.getElementById("canvas"),d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;const s=new Set();for(let i=0;i<d.length;i+=400)s.add(d[i]+","+d[i+1]+","+d[i+2]);return s.size})()');
+  assert.ok(colors > 20);
+});
+
+test("UI: editing, validation and swapping teams", async () => {
+  await reset();
+  await set("home", "Árvácska SC");
+  await set("homeScore", "0");
+  assert.equal((await get()).home, "Árvácska SC");
+  assert.equal((await get()).homeScore, 0);
+  await set("homeScore", "-1");
+  assert.equal(await ev("document.getElementById('export-mp4').disabled"), true);
+  assert.equal(await ev("document.getElementById('status').classList.contains('error')"), true);
+  await set("homeScore", "2");
+  assert.equal(await ev("document.getElementById('export-mp4').disabled"), false);
+  await click("swap"); await sleep(200);
+  const p = await get();
+  assert.equal(p.away, "Árvácska SC");
+  assert.equal(p.homeScore, 1);
+  assert.equal(p.awayScore, 2);
+});
+
+test("UI: Hungarian notes import replaces previous match details", async () => {
+  await reset();
+  await set("notes", "Sportág: tenisz\nHazai: Alfa TK\nVendég: Béta TK\nEredmény: 2-0\nRészletek: 6-2, 6-4", "input");
+  await click("parse"); await sleep(200);
+  const p = await get();
+  assert.equal(p.home, "Alfa TK");
+  assert.equal(p.away, "Béta TK");
+  assert.equal(p.sport, "tennis");
+  assert.equal(p.homeScore, 2);
+  assert.equal(p.events.length, 0);
+  assert.equal(p.venue, "");
+  await click("prompt");
+  assert.match(await ev("document.getElementById('prompt-text').value"), /do not invent/i);
+});
+
+test("UI: fixture and lineup modes and all aspect ratios", async () => {
+  await reset();
+  for (const [aspect, w, h] of [["1:1",720,720],["9:16",720,1280],["16:9",1280,720],["4:5",720,900]]) {
+    await set("aspect", aspect);
+    assert.deepEqual(await ev("[document.getElementById('canvas').width,document.getElementById('canvas').height]"), [w,h]);
+  }
+  for (const mode of ["fixture","lineup","result"]) {
+    await ev("document.querySelector('[data-mode=" + mode + "]').click()");
+    assert.equal((await get()).mode, mode);
+  }
+  await set("sport","padel");
+  await click("load-sample"); await sleep(200);
+  assert.equal((await get()).sport, "padel");
+});
+
+test("UI: logo and background upload, rejection and removal", async () => {
+  await reset();
+  await ev('(async()=>{const c=document.createElement("canvas");c.width=200;c.height=100;const g=c.getContext("2d");g.fillStyle="#ff0000";g.fillRect(0,0,200,100);const b=await new Promise(r=>c.toBlob(r,"image/png"));for(const id of ["homeLogo","photo"]){const dt=new DataTransfer();dt.items.add(new File([b],"test.png",{type:"image/png"}));const e=document.getElementById(id);e.files=dt.files;e.dispatchEvent(new Event("change",{bubbles:true}));}})()');
+  await waitFor("!!matchreel.getProject().homeLogo && !!matchreel.getProject().photo");
+  await upload("awayLogo","bad.txt","bad","text/plain");
+  assert.equal((await get()).awayLogo,null);
+  const svg=await exported("export-svg");
+  assert.equal((svg.bytes.toString().match(/<image /g)||[]).length,2);
+  await ev("document.querySelector('[data-remove=photo]').click()");
+  assert.equal((await get()).photo,null);
+});
+
+test("UI: project JSON save and restore", async () => {
+  await reset();
+  await set("home","Saved Club");
+  const d=await exported("save-project");
+  assert.equal(JSON.parse(d.bytes).home,"Saved Club");
+  await reset();
+  await importBase64Json(d.bytes.toString());
+  assert.equal((await get()).home,"Saved Club");
+  await importBase64Json("{invalid");
+  assert.equal((await get()).home,"Saved Club");
+  assert.equal(await ev("document.getElementById('status').classList.contains('error')"),true);
+});
+
+test("UI: CSV import and match selection", async () => {
+  await reset();
+  await upload("csv","matches.csv","home,away,home_score,away_score\nAlpha,Beta,2,0\nGamma,Delta,,\n","text/csv");
+  await waitFor("matchreel.getProject().home==='Alpha'");
+  await set("csv-select","1");await sleep(200);
+  const p=await get();
+  assert.equal(p.home,"Gamma");assert.equal(p.mode,"fixture");
+  const d=await exported("csv-sample");
+  assert.match(d.bytes.toString(),/^home,away/);
+});
+
+test("UI: PNG, animated SVG and caption exports", async () => {
+  await reset();
+  const png=await exported("export-png");
+  assert.equal(png.bytes.subarray(1,4).toString(),"PNG");
+  assert.equal(png.bytes.readUInt32BE(16),720);
+  const svg=await exported("export-svg");
+  assert.match(svg.bytes.toString(),/<animate /);
+  assert.equal(await ev("!new DOMParser().parseFromString("+JSON.stringify(svg.bytes.toString())+",'image/svg+xml').querySelector('parsererror')"),true);
+  await click("caption-toggle");
+  assert.match(await ev("document.getElementById('caption').value"),/Riverside FC 3–1 Northfield SC/);
+});
+
+function probe(d,ext) {
+  const dir=mkdtempSync(join(tmpdir(),"matchreel-media-"));
+  try{
+    const f=join(dir,"video."+ext);writeFileSync(f,d.bytes);
+    return JSON.parse(execFileSync("ffprobe",["-v","error","-show_entries","stream=codec_name,width,height,nb_frames:format=duration,format_name","-of","json",f],{encoding:"utf8"}));
+  }finally{rmSync(dir,{recursive:true,force:true});}
+}
+
+test("UI: MP4 export produces a valid H.264 video", async () => {
+  await reset();
+  await set("duration","6");
+  const d=await exported("export-mp4");
+  assert.match(d.name,/\.mp4$/);
+  const info=probe(d,"mp4");
+  assert.equal(info.streams[0].codec_name,"h264");
+  assert.equal(info.streams[0].width,720);
+  assert.equal(Number(info.streams[0].nb_frames),180);
+  assert.ok(Math.abs(Number(info.format.duration)-6)<0.2);
+  await waitFor("!document.getElementById('offer').hidden");
+});
+
+test("UI: vertical WebM export and dismissible Pro offer", async () => {
+  await reset();
+  await set("duration","6");
+  await set("aspect","9:16");
+  const d=await exported("export-webm");
+  const info=probe(d,"webm");
+  assert.match(info.format.format_name,/webm/);
+  assert.equal(info.streams[0].width,720);
+  assert.equal(info.streams[0].height,1280);
+  await click("offer-close");
+  assert.equal(await ev("document.getElementById('offer').hidden"),true);
+});
+
+test("UI: cancel export restores controls", async () => {
+  await reset();
+  const n=await ev("window.__downloads.length");
+  await ev("document.getElementById('export-mp4').click();document.getElementById('cancel').click()");
+  await waitFor("!document.getElementById('export-mp4').disabled");
+  assert.equal(await ev("window.__downloads.length"),n);
+  assert.equal(await ev("document.getElementById('editor').disabled"),false);
+});
+
+test("UI: language switch preserves current work", async () => {
+  await reset();
+  await set("home","Megőrzött Klub");
+  await click("language-switch");
+  await waitFor("location.pathname==='/hu/' && !!window.matchreel?.ready");
+  assert.equal(await ev("document.documentElement.lang"),"hu");
+  assert.equal((await get()).home,"Megőrzött Klub");
+  assert.equal(await ev("document.getElementById('export-mp4').textContent"),"MP4 letöltése");
+});
+
+test("UI: Hungarian template link loads the requested sample", async () => {
+  await open("/hu/?sport=tennis&mode=fixture#studio");
+  const p=await get();
+  assert.equal(p.sport,"tennis");assert.equal(p.mode,"fixture");assert.equal(p.lang,"hu");
+});
+
+test("UI: playback controls", async () => {
+  await reset();
+  await ev("matchreel.seek(0)");
+  await click("play");await sleep(400);await click("play");
+  assert.ok(await ev("matchreel.getTime()>0.1"));
+});
+
+test("UI: visual rendering across modes, themes and formats", async () => {
+  const cases=[
+    ["result","stadium","1:1","football"],
+    ["result","paper","16:9","tennis"],
+    ["fixture","neon","9:16","padel"],
+    ["lineup","broadcast","4:5","football"],
+    ["result","stadium","9:16","basketball"],
+    ["lineup","paper","16:9","futsal"]
+  ];
+  for(const [i,[mode,theme,aspect,sport]] of cases.entries()){
+    const p={...sampleProject(i%2?"hu":"en",mode,sport),theme,aspect};
+    const r=await ev('(async()=>{const E=await import("/assets/engine.mjs"),R=await import("/assets/renderer.mjs");const p='+JSON.stringify(p)+';const c=document.createElement("canvas");const shots=[];for(const s of E.timeline(p)){Object.assign(c,E.outputSize(p.aspect));R.renderFrame(c.getContext("2d"),p,s.end-.5,{});shots.push(c.toDataURL("image/png").split(",")[1]);}return shots;})()');
+    assert.ok(r.length>=3);
+    if(shots){mkdirSync(shots,{recursive:true});r.forEach((s,j)=>writeFileSync(join(shots,"case-"+i+"-"+j+".png"),Buffer.from(s,"base64")));}
+  }
+});
+
+test("UI: mobile layout has no horizontal overflow", async () => {
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await open("/hu/?sport=football&mode=result#studio");
+  assert.equal(await ev("document.documentElement.scrollWidth<=window.innerWidth"),true);
+  await ev("document.getElementById('studio').scrollIntoView({behavior:'instant'})");
+  await shot("mobile");
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+});
+
+test("UI: pricing interest is saved and cleared locally", async () => {
+  await open("/hu/pricing/");
+  const before=await ev("document.querySelectorAll('input[type=email],input[autocomplete*=cc]').length");
+  assert.equal(before,0);
+  await ev("document.querySelector('[data-plan=club]').click()");
+  assert.equal(await ev("document.getElementById('interest-plan').value"),"club");
+  await ev("document.getElementById('interest-form').requestSubmit()");
+  assert.equal(await ev("JSON.parse(localStorage.getItem('matchreel.interest.v1')).plan"),"club");
+  await click("interest-clear");
+  assert.equal(await ev("localStorage.getItem('matchreel.interest.v1')"),null);
+});
+
+test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));

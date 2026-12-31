@@ -1,0 +1,57 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { startServer } from "../scripts/serve.mjs";
+
+let server,base;
+before(async()=>{
+ if(process.env.TEST_BASE_URL)base=process.env.TEST_BASE_URL.replace(/\/$/,"");
+ else{execFileSync("node",["scripts/build.mjs"],{stdio:"pipe"});server=await startServer(0);base="http://127.0.0.1:"+server.address().port;}
+});
+after(()=>server?.close());
+
+const paths=["/","/hu/","/pricing/","/hu/pricing/","/football-match-result-video/","/tennis-padel-match-video/","/matchday-lineup-video/","/merkozesvideo-keszites/","/tenisz-padel-merkozesvideo/","/kezdocsapat-merkozesnap-video/"];
+for(const path of paths)test("HTTP: page "+path,async()=>{
+ const r=await fetch(base+path);assert.equal(r.status,200);
+ assert.match(r.headers.get("content-type")||"",/text\/html/);
+ const html=await r.text();
+ assert.match(html,/MatchReel/);
+ assert.match(html,new RegExp('<html lang="'+(path.startsWith("/hu/")||path.includes("merkozes")||path.includes("kezdocsapat")?"hu":"en")+'"'));
+ assert.match(html,/<link rel="canonical"/);
+ if(existsSync("dist"+path+"index.html"))assert.equal(html,readFileSync("dist"+path+"index.html","utf8"));
+});
+test("HTTP: scripts, styles and favicon",async()=>{
+ for(const f of ["app.js","engine.mjs","renderer.mjs","export.mjs","mp4mux.mjs","pricing.js","styles.css","favicon.svg"]){
+ const r=await fetch(base+"/assets/"+f);assert.equal(r.status,200,f);
+ if(f.endsWith(".js")||f.endsWith(".mjs"))assert.match(r.headers.get("content-type"),/javascript/);
+ assert.equal(await r.text(),readFileSync("dist/assets/"+f,"utf8"),f);
+ }
+});
+test("HTTP: internal links resolve",async()=>{
+ const seen=new Set();
+ for(const p of paths){
+ const html=await(await fetch(base+p)).text();
+ for(const m of html.matchAll(/<a\s[^>]*href="([^"]+)"/g)){
+ const u=new URL(m[1].replaceAll("&amp;","&"),base+p);
+ if(u.origin!==new URL(base).origin)continue;
+ u.hash="";seen.add(u.href);
+ }
+ }
+ for(const u of seen)assert.equal((await fetch(u)).status,200,u);
+});
+test("HTTP: sitemap, robots and llms.txt",async()=>{
+ const s=await fetch(base+"/sitemap.xml");assert.equal(s.status,200);
+ assert.equal(((await s.text()).match(/<loc>/g)||[]).length,paths.length);
+ for(const p of ["/robots.txt","/llms.txt"]){const r=await fetch(base+p);assert.equal(r.status,200);assert.match(await r.text(),p.includes("robots")?/Sitemap/:/MatchReel/);}
+});
+test("HTTP: missing page returns 404",async()=>{
+ assert.equal((await fetch(base+"/this-page-does-not-exist")).status,404);
+});
+test("HTTP: pricing contains no checkout or payment fields",async()=>{
+ for(const p of ["/pricing/","/hu/pricing/"]){
+ const h=await(await fetch(base+p)).text();
+ assert.match(h,/interest-form/);
+ assert.doesNotMatch(h,/stripe\.com|lemonsqueezy\.com|type="email"|autocomplete="cc-/i);
+ }
+});
