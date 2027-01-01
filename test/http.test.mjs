@@ -12,6 +12,8 @@ before(async()=>{
 after(()=>server?.close());
 
 const paths=["/","/hu/","/pricing/","/hu/pricing/","/football-match-result-video/","/tennis-padel-match-video/","/matchday-lineup-video/","/merkozesvideo-keszites/","/tenisz-padel-merkozesvideo/","/kezdocsapat-merkozesnap-video/"];
+const {SPORT_PAGES}=await import("../scripts/sport-pages.mjs");
+paths.push(...SPORT_PAGES.flatMap(p=>["/"+p.paths.en+"/","/"+p.paths.hu+"/"]));
 for(const path of paths)test("HTTP: page "+path,async()=>{
  const r=await fetch(base+path);assert.equal(r.status,200);
  assert.match(r.headers.get("content-type")||"",/text\/html/);

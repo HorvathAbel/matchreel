@@ -186,3 +186,35 @@ footer .fine{width:100%;border-top:1px solid #263a32;padding-top:18px;margin:0}
 #batch-status.error{color:#ffb4a0}
 
 #batch-controls{margin-bottom:12px}
+
+.sport-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:48px;align-items:center;padding-top:36px}
+.sport-hero h1{font-size:clamp(40px,4.8vw,64px);overflow-wrap:anywhere}
+.breadcrumbs{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0 0 28px;font-size:13px;color:#b6c6ba}
+.breadcrumbs a{color:#d7ff3f}
+.sport-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.page-head.sport-hero .btn{margin-top:0}
+.cta .sport-actions{margin-top:0;flex-shrink:0}
+.sport-note{font-size:13px;color:#b6c6ba;margin:16px 0 0}
+.sport-preview{margin:0;min-width:0}
+.sport-preview img{display:block;width:100%;height:auto;border:1px solid #355642;border-radius:16px}
+.sport-preview figcaption{font-size:12px;color:#b6c6ba;margin-top:10px}
+.sport-copy{color:#b6c6ba;max-width:850px;margin:0 0 26px;font-size:17px}
+.cards .sport-mode{display:flex;flex-direction:column;min-width:0}
+.sport-mode p{flex:1}
+.sport-mode-link{display:inline-block;margin-top:20px;color:#d7ff3f;font-size:14px;font-weight:700}
+.sport-guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px}
+.sport-guide ol{padding-left:22px;color:#c6d3c6;margin-bottom:24px}
+.sport-guide li{padding-left:6px;margin-bottom:12px}
+.sport-guide a{color:#d7ff3f}
+.sport-guide h3{margin:0 0 16px}
+#sport-example{margin:0;padding:24px;background:#11221c;border:1px solid #283e33;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.8}
+@media(max-width:900px){
+ .sport-hero,.sport-guide{grid-template-columns:1fr;gap:28px}
+ .sport-preview{max-width:520px;width:100%;margin:auto}
+}
+@media(max-width:600px){
+ .sport-hero{padding-top:24px}
+ .breadcrumbs{padding-bottom:20px}
+ .sport-hero h1{font-size:38px}
+ #sport-example{padding:16px}
+}

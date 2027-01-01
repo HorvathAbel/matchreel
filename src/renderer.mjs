@@ -430,3 +430,11 @@ export function toAnimatedSVG(p,images={}) {
   const embedded=["homeLogo","awayLogo","photo"].filter(k=>p[k]&&images[k]).map(k=>'<image id="mr-'+k+'" width="'+(images[k].naturalWidth||images[k].width)+'" height="'+(images[k].naturalHeight||images[k].height)+'" href="'+esc(p[k])+'"/>').join("");
   return '<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img"><title>'+esc(p.home+" — "+p.away)+'</title><defs><linearGradient id="mr-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+pal.bg+'"/><stop offset="1" stop-color="'+pal.bg2+'"/></linearGradient>'+embedded+'</defs>'+groups.join("")+'</svg>';
 }
+
+/** Állókép SVG a sportági oldalak előnézetéhez. */
+export function toSVG(p,time) {
+  const {width:W,height:H}=logicalSize(p.aspect);
+  const pal=PALETTES[p.theme]||PALETTES.stadium;
+  const body=buildScene(p,time).items.map(it=>svgItem(it,p)).join("");
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img"><title>'+esc(p.home+" — "+p.away)+'</title><defs><linearGradient id="mr-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+pal.bg+'"/><stop offset="1" stop-color="'+pal.bg2+'"/></linearGradient></defs>'+body+'</svg>'+"\n";
+}

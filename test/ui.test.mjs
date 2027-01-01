@@ -57,13 +57,13 @@ async function ev(expression) {
   if (r.result?.exceptionDetails) throw new Error("evaluate failed: " + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text));
   return r.result?.result?.value;
 }
-async function open(path) {
+async function open(path, staticPage = false) {
   await send("Page.navigate", { url: "about:blank" });
   await sleep(50);
   await send("Page.navigate", { url: base + path });
   for (let i = 0; i < 150; i++) {
     await sleep(100);
-    if (await ev('document.readyState === "complete" && location.href === ' + JSON.stringify(new URL(base + path).href) + (path.includes("pricing") ? "" : ' && !!window.matchreel?.ready'))) return;
+    if (await ev('document.readyState === "complete" && location.href === ' + JSON.stringify(new URL(base + path).href) + (staticPage || path.includes("pricing") ? "" : ' && !!window.matchreel?.ready'))) return;
   }
   throw new Error("Page did not load: " + path);
 }
@@ -542,6 +542,71 @@ test("UI: Hungarian batch export works on mobile and is linked from pricing",asy
  await shot("matchreel-batch-desktop-hu");
  await open("/");
  await ev("localStorage.clear()");
+});
+
+test("UI: sports landing pages open the matching result sample", async () => {
+  const { SPORT_PAGES, sportContent } = await import("../scripts/sport-pages.mjs");
+  for (const p of SPORT_PAGES) for (const lang of ["en", "hu"]) {
+    await open("/" + p.paths[lang] + "/", true);
+    assert.equal(await ev("document.documentElement.lang"), lang);
+    await waitFor("document.querySelector('.sport-preview img')?.complete && document.querySelector('.sport-preview img').naturalWidth > 0");
+    await click("template-cta");
+    await waitFor("!!window.matchreel?.ready && !!document.getElementById('studio')");
+    const project = await get();
+    assert.equal(project.sport, p.sport);
+    assert.equal(project.mode, "result");
+    assert.equal(project.lang, lang);
+    assert.equal(project.homeScore, sportContent(p, lang).project.homeScore);
+  }
+});
+
+test("UI: sports landing pages open fixture and lineup templates", async () => {
+  const { SPORT_PAGES } = await import("../scripts/sport-pages.mjs");
+  for (const p of SPORT_PAGES) for (const [langIndex, mode] of ["fixture", "lineup"].entries()) {
+    const lang = langIndex === 0 ? "en" : "hu";
+    await open("/" + p.paths[lang] + "/", true);
+    await ev("document.querySelectorAll('.sport-mode-link')[" + (mode === "fixture" ? 1 : 2) + "].click()");
+    await waitFor("!!window.matchreel?.ready && !!document.getElementById('studio')");
+    const project = await get();
+    assert.equal(project.sport, p.sport);
+    assert.equal(project.mode, mode);
+    assert.equal(project.lang, lang);
+  }
+});
+
+test("UI: sports landing pages support mobile, FAQs, language switching and pricing", async () => {
+  const { SPORT_PAGES } = await import("../scripts/sport-pages.mjs");
+  try {
+    for (const width of [320, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+      for (const p of SPORT_PAGES) for (const lang of ["en", "hu"]) {
+        await open("/" + p.paths[lang] + "/", true);
+        await waitFor("document.querySelector('.sport-preview img')?.complete");
+        assert.equal(await ev("document.documentElement.scrollWidth <= window.innerWidth"), true, p.sport + " " + lang + " " + width);
+        await ev("document.querySelector('#faq summary').click()");
+        assert.equal(await ev("document.querySelector('#faq details').open"), true);
+        assert.equal(await ev("document.documentElement.scrollWidth <= window.innerWidth"), true, "expanded FAQ");
+      }
+    }
+    await open("/roplabda-merkozesvideo/", true);
+    await waitFor("document.querySelector('.sport-preview img')?.complete");
+    await sleep(100);
+    await shot("matchreel-sport-mobile-hu");
+  } finally {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+  }
+  await open("/roplabda-merkozesvideo/", true);
+  await waitFor("document.querySelector('.sport-preview img')?.complete");
+  await sleep(100);
+  await shot("matchreel-sport-desktop-hu");
+  await open("/roplabda-merkozesvideo/", true);
+  await click("language-switch");
+  await waitFor("location.pathname === '/volleyball-match-video/' && document.readyState === 'complete'");
+  assert.equal(await ev("document.documentElement.lang"), "en");
+  await click("sport-pricing");
+  await waitFor("location.pathname === '/pricing/' && document.readyState === 'complete' && !!document.getElementById('plan-compare')");
+  await open("/");
+  await ev("localStorage.clear()");
 });
 
 test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));

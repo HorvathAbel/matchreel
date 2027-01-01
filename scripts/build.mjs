@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { SPORTS, WORDS, THEMES, ASPECTS, DURATIONS, esc } from "../src/engine.mjs";
 import { clubsMarkup } from "./clubs-markup.mjs";
 import { batchMarkup } from "./batch-markup.mjs";
+import { SPORT_PAGES, sportPage, previewPath, sportPreview } from "./sport-pages.mjs";
 
 const root=join(dirname(fileURLToPath(import.meta.url)),"..");
 const dist=join(root,"dist");
@@ -30,6 +31,7 @@ function layout({lang,path,title,description,body,studio=false,alternates=null,j
   '</head><body data-lang="'+lang+'"><a class="skip" href="#main">'+L("Skip to content","Ugrás a tartalomra")+'</a><header class="site-header"><a class="brand" href="'+home(lang)+'"><span class="brand-mark" aria-hidden="true">▶</span>MatchReel</a><nav aria-label="'+L("Main navigation","Fő navigáció")+'"><a href="'+home(lang)+'#studio">'+L("Studio","Stúdió")+'</a><a href="'+pricing(lang)+'">'+L("Pricing","Árak")+'</a><a id="language-switch" class="lang" href="'+other+'" lang="'+L("hu","en")+'" hreflang="'+L("hu","en")+'">'+L("Magyar","English")+'</a></nav></header>'+
   '<main id="main">'+body+'</main><footer><div><a class="brand" href="'+home(lang)+'">MatchReel</a><p>'+L("Match videos for sports clubs. Everything is rendered in your browser.","Mérkőzésvideók sportegyesületeknek. Minden a böngésződben készül.")+'</p></div><nav aria-label="'+L("More templates","További sablonok")+'">'+
   (lang==="hu"?seoHu:seoEn).map(s=>'<a href="/'+s.path+'/">'+esc(s.short)+'</a>').join("")+
+  SPORT_PAGES.map(s=>'<a href="/'+s.paths[lang]+'/">'+esc(s[lang].short)+'</a>').join("")+
   '<a href="'+pricing(lang)+'">'+L("Pricing","Árak")+'</a></nav><p class="fine">MatchReel · '+L("Free preview · No payment","Ingyenes előzetes verzió · Nincs fizetés")+' · <a href="https://github.com/HorvathAbel/matchreel">GitHub</a></p></footer>'+
   (studio?'<script type="module" src="/assets/app.js"><\/script>':"")+'</body></html>\n';
   write(path,html);
@@ -124,6 +126,9 @@ for(const lang of ["en","hu"]){
  '<section class="section"><h2 class="section-title">'+L("Made for your whole sports calendar","A teljes sportnaptáradhoz")+'</h2><div class="cards three">'+
  (lang==="hu"?seoHu:seoEn).map(s=>'<a class="template-card" href="/'+s.path+'/"><span>'+esc(WORDS[lang].sports[s.sport])+'</span><h3>'+esc(s.short)+'</h3><p>'+esc(s.description)+'</p><b>'+L("Explore template →","Sablon megtekintése →")+'</b></a>').join("")+
  '</div></section>'+
+ '<section class="section" id="indoor-sports"><h2 class="section-title">'+L("Basketball, volleyball and futsal videos","Kosárlabda-, röplabda- és futsalvideók")+'</h2><div class="cards three">'+
+ SPORT_PAGES.map(s=>'<a class="template-card" href="/'+s.paths[lang]+'/"><span>'+esc(WORDS[lang].sports[s.sport])+'</span><h3>'+esc(s[lang].short)+'</h3><p>'+esc(s[lang].description)+'</p><b>'+L("Explore template →","Sablon megtekintése →")+'</b></a>').join("")+
+ '</div></section>'+
  '<section class="section cta"><div><p class="eyebrow">MATCHREEL PRO · '+L("COMING SOON","HAMAROSAN")+'</p><h2 class="section-title">'+L("One club. Many teams.","Egy klub. Több csapat.")+'</h2><p>'+L("Planned club kits and batch rendering for leagues and multi-team clubs.","Tervezett klubcsomagok és kötegelt renderelés ligáknak és többcsapatos egyesületeknek.")+'</p></div><a class="btn primary" href="'+pricing(lang)+'">'+L("View pricing","Árak megtekintése")+'</a></section>'+
  '<section class="section"><h2 class="section-title">'+L("Frequently asked questions","Gyakori kérdések")+'</h2><div class="faq">'+faqs.map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join("")+'</div></section>';
  const path=lang==="hu"?"hu/":"";
@@ -165,6 +170,10 @@ for(const [lang,list,other] of [["en",seoEn,seoHu],["hu",seoHu,seoEn]]){
  layout({lang,path:s.path+"/",alternates:pair,title:s.title+" — MatchReel",description:s.description,
  body:'<section class="page-head seo"><p class="eyebrow">MATCHREEL · '+esc(WORDS[lang].sports[s.sport])+'</p><h1>'+esc(s.title)+'</h1><p class="lead">'+esc(s.description)+'</p><a id="template-cta" class="btn primary" href="'+href+'">'+L("Try this template","Sablon kipróbálása")+' →</a></section><section class="cards">'+s.points.map((p,j)=>'<article><span class="num">0'+(j+1)+'</span><p>'+esc(p)+'</p></article>').join("")+'</section>'});
  });
+}
+for(const page of SPORT_PAGES)for(const lang of ["en","hu"]){
+ writeFileSync(join(dist,previewPath(page,lang)),sportPreview(page,lang));
+ layout(sportPage(page,lang,SITE));
 }
 writeFileSync(join(dist,"robots.txt"),"User-agent: *\nAllow: /\n\nSitemap: "+SITE+"/sitemap.xml\n");
 writeFileSync(join(dist,"sitemap.xml"),'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+pages.map(p=>"<url><loc>"+SITE+"/"+p+"</loc></url>").join("\n")+"\n</urlset>\n");
