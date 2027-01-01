@@ -9,7 +9,7 @@ Böngészőben futó mérkőzésvideó-készítő sportegyesületeknek, edzőkne
 - Nyolc sportág külön pályarajzzal: labdarúgás, tenisz, padel, futsal, kosárlabda, röplabda, asztalitenisz és pickleball.
 - Három videótípus: végeredmény legfeljebb nyolc eseménnyel, mérkőzésnap és kezdőcsapat.
 - Magyar és angol mérkőzésleírás helyi, szabályalapú feldolgozása. Ez nem online AI-szolgáltatás; külső AI-asszisztenshez másolható prompt is van.
-- Legfeljebb 50 mérkőzés betöltése CSV-ből és kiválasztása egyenkénti rendereléshez.
+- Legfeljebb 50 mérkőzés betöltése CSV-ből és kiválasztása egyenkénti rendereléshez, vagy a kijelölt mérkőzések kötegelt renderelése egyetlen ZIP-fájlba (MP4, WebM, PNG vagy animált SVG, opcionális posztszövegekkel). Az előzetesben ingyenesen kipróbálható, a tervezett Klub csomag része.
 - Klublogók, háttérfotó, csapatszínek, támogató, négy stílus és négy képarány.
 - Legfeljebb 20 mentett klubcsomag a böngészőben: csapatnév, szín, logó, támogató, stílus és kezdőcsapat. Hazai vagy vendégcsapatként alkalmazható, importáláskor automatikusan felismerhető, és JSON-fájlba menthető.
 - Angol és magyar kezelőfelület és videófeliratok.

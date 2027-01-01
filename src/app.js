@@ -2,6 +2,7 @@ import { SPORTS, MODES, sampleProject, validateProject, importProject, parseMatc
 import { WORDS } from "./engine.mjs";
 import { CLUBS_KEY, CLUB_BACKUP_LIMIT, clubKey, captureClub, readClubs, writeClubs, putClub, deleteClub, mergeClubs, applyClub, matchClubs, parseClubs, serializeClubs } from "./clubs.mjs";
 import { renderFrame, toAnimatedSVG } from "./renderer.mjs";
+import { prepareBatch, buildBatch, mainFrameTime } from "./batch.mjs";
 import { renderVideo, compressImage, loadImage, canvasBlob, Cancelled } from "./export.mjs";
 
 const $=id=>document.getElementById(id);
@@ -252,15 +253,20 @@ async function selectCSV(i){
 }
 $("csv").addEventListener("change",async e=>{
  const f=e.target.files?.[0];if(!f)return;
+ let loading=false;
  try{
- if(busy)throw new Error(L("Wait for the export to finish.","Várd meg az exportálás végét."));
+ if(busy||csvLoading)throw new Error(L("Wait for the export to finish.","Várd meg az exportálás végét."));
+ csvLoading=true;loading=true;updateBatch();
  if(f.size>1000000)throw new Error("invalid_csv");
- csvRows=parseCSV(await f.text());
+ const rows=parseCSV(await f.text());
+ if(busy)throw new Error(L("Wait for the export to finish.","Várd meg az exportálás végét."));
+ csvRows=rows;
+ renderBatchList();
  $("csv-select").replaceChildren(...csvRows.map((r,i)=>new Option((i+1)+". "+r.home+" – "+r.away,String(i))));
  $("csv-picker").hidden=false;
  await selectCSV(0);
  }catch(err){fail(err);}
- e.target.value="";
+ finally{if(loading){csvLoading=false;updateBatch();}e.target.value="";}
 });
 $("csv-select").addEventListener("change",()=>selectCSV(Number($("csv-select").value)));
 
@@ -408,6 +414,10 @@ function clubsForImport(next,parsed){
  return matchClubs(next,clubState,parsed);
 }
 function openClubsFromHash(){
+ if(location.hash==="#batch-export"){
+  const d=document.querySelector("details.csv");d.open=true;
+  d.scrollIntoView({behavior:"instant",block:"start"});
+ }
  if(location.hash==="#club-kits"){
   $("club-kits").open=true;
   $("club-kits").scrollIntoView({behavior:"instant",block:"start"});
@@ -421,12 +431,98 @@ $("play").addEventListener("click",()=>{
 });
 $("seek").addEventListener("input",()=>seek($("seek").value));
 
+// Batch export of an imported CSV round.
+Object.assign(errors,{
+ batch_empty:L("Select at least one imported match.","Jelölj ki legalább egy importált mérkőzést."),
+ batch_format:L("Choose an export format.","Válassz exportformátumot."),
+ zip_too_large:L("The ZIP is too large. Select fewer matches or use 720p.","A ZIP-fájl túl nagy. Jelölj ki kevesebb mérkőzést, vagy használj 720p felbontást.")
+});
+let csvLoading=false;
+function batchStatus(text,error=false){$("batch-status").textContent=text;$("batch-status").classList.toggle("error",error);}
+function batchSelected(){return [...document.querySelectorAll("#batch-list input[data-batch]")].filter(e=>e.checked).map(e=>Number(e.dataset.batch));}
+function updateBatch(){
+ const n=batchSelected().length;
+ $("batch-count").textContent=L(n+" of "+csvRows.length+" selected",n+" / "+csvRows.length+" kijelölve");
+ $("batch-start").disabled=busy||csvLoading||n===0;
+ $("batch-controls").disabled=busy||csvLoading;
+}
+function renderBatchList(){
+ $("batch-list").replaceChildren(...csvRows.map((r,i)=>{
+  const li=document.createElement("li"),label=document.createElement("label"),input=document.createElement("input"),text=document.createElement("span");
+  input.type="checkbox";input.checked=true;input.dataset.batch=String(i);
+  text.textContent=(i+1)+". "+r.home+(r.mode==="result"?" "+r.homeScore+"–"+r.awayScore+" ":" – ")+r.away;
+  label.append(input,text);li.append(label);return li;
+ }));
+ $("batch-export").hidden=!csvRows.length;
+ batchStatus("");
+ updateBatch();
+}
+$("batch-list").addEventListener("change",updateBatch);
+for(const [id,on] of [["batch-all",true],["batch-none",false]])$(id).addEventListener("click",()=>{
+ if(busy)return;
+ document.querySelectorAll("#batch-list input[data-batch]").forEach(e=>e.checked=on);updateBatch();
+});
+$("batch-cancel").addEventListener("click",()=>{if(signal)signal.cancelled=true;});
+function batchMessage(e){
+ if(e?.message==="batch_item"){
+  const r=csvRows[e.index],cause=e.cause;
+  const detail=errors[cause?.message]||cause?.message||String(cause);
+  return L("Match ","Mérkőzés: ")+(e.index+1)+(r?" ("+r.home+" – "+r.away+")":"")+": "+detail;
+ }
+ return errors[e?.message]||(L("Something went wrong: ","Hiba történt: ")+(e?.message||String(e)));
+}
+$("batch-start").addEventListener("click",async()=>{
+ if(busy||csvLoading)return;
+ const format=$("batch-format").value,mode=$("batch-mode").value;
+ let items;
+ try{
+  refreshClubs();
+  items=prepareBatch(csvRows,batchSelected(),project,clubState,{format,mode,consistent:$("batch-consistent").checked});
+ }catch(e){const m=batchMessage(e);batchStatus(m,true);status(m,true);return;}
+ const captions=$("batch-captions").checked,resolution=Number($("resolution").value),ownSignal={cancelled:false};
+ signal=ownSignal;setPlaying(false);lock(true);
+ $("progress").value=0;$("batch-progress").value=0;$("batch-active").hidden=false;
+ try{
+  await document.fonts?.ready;
+  const zip=await buildBatch(items,{
+   captions,lang,signal:ownSignal,
+   onProgress(v,i,total){
+    $("progress").value=String(v);$("batch-progress").value=String(v);
+    const m=i<total?L("Rendering match ","Mérkőzés készítése: ")+(i+1)+" / "+total+"…":L("ZIP ready.","A ZIP elkészült.");
+    if($("batch-status").textContent!==m){batchStatus(m);status(m);}
+   },
+   async render(item,onProgress){
+    const p=item.project,im=await decodeImages(p);
+    if(ownSignal.cancelled)throw new Cancelled();
+    if(format==="mp4"||format==="webm")return renderVideo(format,p,im,{resolution,signal:ownSignal,onProgress});
+    if(format==="svg")return new Blob([toAnimatedSVG(p,im)],{type:"image/svg+xml"});
+    const c=document.createElement("canvas");Object.assign(c,outputSize(p.aspect,resolution));
+    renderFrame(c.getContext("2d"),p,mainFrameTime(p),im);
+    return canvasBlob(c);
+   }
+  });
+  if(ownSignal.cancelled)throw new Cancelled();
+  download(zip,"matchreel-round-"+format+".zip");
+  const m=L("ZIP downloaded with "+items.length+(items.length===1?" match.":" matches."),"ZIP letöltve, mérkőzések száma: "+items.length+".");
+  batchStatus(m);status(m);
+  try{if(localStorage.getItem("matchreel.offer.closed")!=="1")$("offer").hidden=false;}catch{$("offer").hidden=false;}
+ }catch(e){
+  const cancelled=e instanceof Cancelled||e?.cancelled;
+  const m=cancelled?L("Batch export cancelled. No ZIP was downloaded.","Kötegelt exportálás megszakítva. Nem töltődött le ZIP-fájl."):batchMessage(e)+" "+L("No ZIP was downloaded.","Nem töltődött le ZIP-fájl.");
+  batchStatus(m,!cancelled);status(m,!cancelled);
+ }finally{
+  $("batch-active").hidden=true;signal=null;lock(false);
+ }
+});
+
 function lock(on){
  busy=on;$("editor").disabled=on;
  document.querySelectorAll("[data-mode],#new,#save-project,#open-project,#csv,#csv-select,.remove").forEach(e=>e.disabled=on);
  for(const id of ["export-mp4","export-webm","export-png","export-svg"])$(id).disabled=on||!valid;
  $("save-project").disabled=on||!valid;
  $("cancel").hidden=!on;$("progress").hidden=!on;
+ $("resolution").disabled=on;
+ updateBatch();
 }
 async function exportVideo(type){
  if(busy)return;

@@ -1,3 +1,4 @@
+import { readZip } from "./helpers/zip.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -432,5 +433,115 @@ test("UI: club kit backup, deletion and storage errors",async()=>{
  await open("/");
 });
 
+
+test("UI: batch exports selected CSV matches as real MP4 videos in one ZIP",async()=>{
+ await clearClubs();await reset();
+ await ev('(()=>{document.querySelector("details.csv").open=true;})()');
+ assert.equal(await ev("document.getElementById('batch-export').hidden"),true);
+ await ev('(async()=>{const m=await import("/assets/engine.mjs");await matchreel.setProject({...m.sampleProject(),home:"Alpha Club",homeColor:"#112233",sponsor:"Alpha Sponsor",aspect:"9:16",duration:6});document.getElementById("club-save").click();await matchreel.setProject({...m.sampleProject(),aspect:"9:16",duration:6});})()');
+ await upload("csv","round.csv","home,away,home_score,away_score\nAlpha Club,Beta Club,3,0\nSkipped FC,Other FC,1,1\nGamma FC,Delta FC,,\n","text/csv");
+ await waitFor("!document.getElementById('batch-export').hidden && !document.getElementById('batch-start').disabled");
+ await set("duration","6");await set("aspect","9:16");await set("resolution","720");
+ await click("batch-none");
+ assert.equal(await ev("document.getElementById('batch-start').disabled"),true);
+ await click("batch-all");
+ await ev("document.querySelector('[data-batch=\"1\"]').click()");
+ assert.equal(await ev("document.getElementById('batch-count').textContent"),"2 of 3 selected");
+ await set("batch-format","mp4");
+ const before=await get();
+ const d=await exported("batch-start");
+ assert.equal(d.name,"matchreel-round-mp4.zip");
+ assert.equal(d.type,"application/zip");
+ const files=readZip(d.bytes);
+ const names=[...files.keys()];
+ assert.equal(names.length,3);
+ assert.match(names[0],/^01-matchreel-alpha-club-vs-beta-club-result\.mp4$/);
+ assert.match(names[1],/^03-matchreel-gamma-fc-vs-delta-fc-fixture\.mp4$/);
+ assert.match(files.get("post-captions.txt").toString("utf8"),/Alpha Sponsor/);
+ const dir=mkdtempSync(join(tmpdir(),"matchreel-batch-"));
+ try{
+  for(const [i,name] of names.slice(0,2).entries()){
+   const f=join(dir,i+".mp4");writeFileSync(f,files.get(name));
+   const info=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json",f],{encoding:"utf8"}));
+   const v=info.streams.find(s=>s.codec_type==="video");
+   assert.equal(v.codec_name,"h264");assert.equal(v.width,720);assert.equal(v.height,1280);
+   assert.equal(Number(v.nb_frames),180);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+ assert.deepEqual(await get(),before);
+ assert.equal(await ev("document.getElementById('editor').disabled"),false);
+ assert.equal(await ev("document.getElementById('batch-active').hidden"),true);
+});
+
+test("UI: batch cancellation, validation errors and retry",async()=>{
+ await set("batch-format","webm");
+ const n=await ev("window.__downloads.length");
+ await click("batch-start");
+ await waitFor("document.getElementById('editor').disabled && !document.getElementById('batch-active').hidden");
+ assert.equal(await ev("document.getElementById('csv').disabled"),true);
+ assert.equal(await ev("document.getElementById('batch-controls').disabled"),true);
+ await sleep(400);
+ await click("batch-cancel");
+ await waitFor("!document.getElementById('editor').disabled");
+ assert.equal(await ev("window.__downloads.length"),n);
+ assert.match(await ev("document.getElementById('batch-status').textContent"),/cancelled/i);
+
+ await set("batch-format","png");await set("batch-mode","lineup");
+ await click("batch-start");
+ await waitFor("document.getElementById('batch-status').classList.contains('error')");
+ assert.match(await ev("document.getElementById('batch-status').textContent"),/Match \d/);
+ assert.equal(await ev("window.__downloads.length"),n);
+ await set("batch-mode","auto");
+ await ev("document.getElementById('batch-captions').checked=false");
+ const d=await exported("batch-start");
+ const files=readZip(d.bytes);
+ assert.equal(files.size,2);
+ for(const [name,bytes] of files){
+  assert.ok(name.endsWith(".png"));
+  assert.equal(bytes.subarray(1,4).toString(),"PNG");
+  assert.equal(bytes.readUInt32BE(16),720);assert.equal(bytes.readUInt32BE(20),1280);
+ }
+ await ev("document.getElementById('batch-captions').checked=true");
+});
+
+test("UI: Hungarian batch export works on mobile and is linked from pricing",async()=>{
+ await clearClubs("/hu/#batch-export");
+ await open("/hu/#batch-export");
+ assert.equal(await ev("document.querySelector('details.csv').open"),true);
+ const csv=["home,away,home_score,away_score"];
+ for(let i=0;i<30;i++)csv.push("Nagyon hosszú csapatnév "+i+",<img src=x onerror=alert(1)> "+i+",2,1");
+ await upload("csv","fordulo.csv",csv.slice(0,2).join("\n")+"\n", "text/csv");
+ await waitFor("document.querySelectorAll('#batch-list li').length===1");
+ await upload("csv","fordulo.csv",csv.join("\n")+"\n","text/csv");
+ await waitFor("document.querySelectorAll('#batch-list li').length===30 && !document.getElementById('batch-start').disabled");
+ assert.equal(await ev("document.querySelectorAll('#batch-list img').length"),0);
+ await upload("csv","bad.csv","invalid","text/csv");
+ assert.equal(await ev("document.querySelectorAll('#batch-list li').length"),30);
+ await ev("document.querySelectorAll('#batch-list input').forEach((e,i)=>{if(i>1)e.click();})");
+ await set("batch-format","svg");
+ const d=await exported("batch-start");
+ const files=readZip(d.bytes);
+ assert.equal(files.size,3);
+ assert.ok(files.has("posztszovegek.txt"));
+ assert.match(files.get("posztszovegek.txt").toString("utf8"),/Nagyon hosszú csapatnév/);
+ assert.match(await ev("document.getElementById('batch-status').textContent"),/ZIP letöltve/);
+ await send("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
+ try{
+  await ev("document.getElementById('batch-export').scrollIntoView({block:'start'})");
+  await sleep(150);
+  assert.equal(await ev("document.documentElement.scrollWidth<=window.innerWidth"),true);
+  if(shots){
+   mkdirSync(shots,{recursive:true});
+   const r=await send("Page.captureScreenshot",{format:"png"});
+   writeFileSync(join(shots,"matchreel-batch-mobile-hu.png"),Buffer.from(r.result.data,"base64"));
+  }
+ }finally{
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+ }
+ await ev("document.getElementById('batch-export').scrollIntoView({block:'center'})");
+ await shot("matchreel-batch-desktop-hu");
+ await open("/");
+ await ev("localStorage.clear()");
+});
 
 test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));
