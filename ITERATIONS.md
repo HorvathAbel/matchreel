@@ -26,3 +26,14 @@
 - Az angol és magyar árazási oldal jelzi, hogy a klubcsomagok az ingyenes előzetesben már kipróbálhatók, és közvetlenül a stúdió megfelelő részére hivatkozik. Fizetés továbbra sincs bekötve.
 - Tesztek: 6 új egységteszt, 1 új HTTP-teszt és 3 új headless Chrome UI-teszt. `npm run build && npm test` — **59/59 sikeres** (18 egységteszt + 18 build/HTTP + 23 headless Chrome UI). Asztali és mobil képernyőkép ellenőrizve.
 - Következő lépések: a CSV-ből importált forduló kötegelt renderelése ZIP-be (Klub); további sportági SEO landing oldalak (kosárlabda, röplabda, futsal) GYIK-kal és strukturált adatokkal; beépített zene és hanghatások; valódi várólista csak Ábel jóváhagyásával.
+
+## 3. iteráció · 2027-01-01 (péntek) · Teljes forduló kötegelt renderelése ZIP-be
+
+- Kiinduló állapot: az élő oldal HTTP 200-at adott. A CSV-ből betöltött mérkőzéseket csak egyenként lehetett exportálni.
+- Változás: a tervezett Klub csomag kötegelt renderelése elkészült az angol és magyar stúdióban. CSV importálása után legfeljebb 50 mérkőzésből kijelölhetők a kívántak, és egyetlen ZIP-fájlba tölthetők.
+- Exportformátumok: MP4, WebM, PNG vagy animált SVG. Az eredményt tartalmazó sorokból eredményvideó, a többi sorból mérkőzésnap-videó készül; minden mérkőzés megadható mérkőzésnapként vagy kezdőcsapatként is. Az automatikusan felismert mentett klubcsomagok mérkőzésenként érvényesülnek. Választható közös képarány és hossz, illetve a klubcsomagok saját formátuma. A ZIP opcionálisan tartalmazza a posztszövegeket.
+- Folyamatjelzés és megszakítás mindkét nézetben elérhető. Megszakításkor vagy hiba esetén nem töltődik le részleges ZIP; a hibaüzenet megnevezi az érintett mérkőzést. A ZIP mérete legfeljebb 250 MB. Minden feldolgozás a böngészőben történik.
+- Az angol és magyar árazási oldal jelzi, hogy a funkció az ingyenes előzetesben kipróbálható, és a stúdióra hivatkozik. Fizetés továbbra sincs bekötve.
+- Tesztek: 4 új egységteszt, 1 új HTTP-teszt és 3 új headless Chrome UI-teszt. `npm run build && npm test` — **67/67 sikeres** (22 egységteszt + 19 build/HTTP + 26 headless Chrome UI). Asztali és mobil képernyőkép ellenőrizve.
+- Feltöltés és deploy: helyi commit `ad3ea0c`, GitHub connectorral (user-github-xai) a `main` ágra feltöltve: `36e09284506489a46ba5d7ddda9e8bd311afeee4`. Vercel Hobby, automatikus production deployment `dpl_NeccjhHnePsT87EdkJ1k9mAd3ELv`, READY: https://matchreel-studio.vercel.app/ . Az élő build mind a 24 fájlja HTTP 200-at adott és bájtra egyezett a helyi builddel; élő tesztek: **67/67 sikeres**.
+- Következő lépések: további sportági SEO landing oldalak (kosárlabda, röplabda, futsal) GYIK-kal és strukturált adatokkal; beépített zene és hanghatások; játékosfotós jelenetek; valódi várólista csak Ábel jóváhagyásával.
