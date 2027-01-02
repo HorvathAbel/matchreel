@@ -24,7 +24,7 @@ for(const path of paths)test("HTTP: page "+path,async()=>{
  if(existsSync("dist"+path+"index.html"))assert.equal(html,readFileSync("dist"+path+"index.html","utf8"));
 });
 test("HTTP: scripts, styles and favicon",async()=>{
- for(const f of ["app.js","batch.mjs","zip.mjs","engine.mjs","clubs.mjs","renderer.mjs","export.mjs","mp4mux.mjs","pricing.js","styles.css","favicon.svg"]){
+ for(const f of ["app.js","batch.mjs","zip.mjs","engine.mjs","clubs.mjs","renderer.mjs","export.mjs","audio.mjs","mp4mux.mjs","pricing.js","styles.css","favicon.svg"]){
  const r=await fetch(base+"/assets/"+f);assert.equal(r.status,200,f);
  if(f.endsWith(".js")||f.endsWith(".mjs"))assert.match(r.headers.get("content-type"),/javascript/);
  assert.equal(await r.text(),readFileSync("dist/assets/"+f,"utf8"),f);
@@ -90,4 +90,21 @@ test("HTTP: batch export is available in English and Hungarian and linked from p
   const pr=await(await fetch(base+price)).text();
   assert.ok(pr.includes('href="'+p+'#batch-export"'),price);
  }
+});
+
+for(const lang of ["en","hu"])test("HTTP: audio controls and pricing links ("+lang+")",async()=>{
+ const prefix=lang==="hu"?"/hu/":"/";
+ const studio=await(await fetch(base+prefix)).text();
+ const prices=await(await fetch(base+prefix+"pricing/")).text();
+ assert.match(studio,/id="audio-settings"/);
+ for(const mode of ["none","arena","anthem","calm","effects"])assert.ok(studio.includes('<option value="'+mode+'">'),mode);
+ assert.match(studio,/id="audio-volume"/);
+ assert.match(studio,/id="audio-effects"/);
+ assert.match(studio,/id="audio-preview"/);
+ assert.ok(studio.includes(lang==="hu"?"Zene és hanghatások":"Music and sound effects"));
+ assert.ok(prices.includes('id="pricing-audio"><a href="'+prefix+'#audio-settings"'));
+ const row=prices.match(/<tr><th scope="row">(?:Music and sound effects|Zene és hanghatások)<\/th>(.*?)<\/tr>/);
+ assert.ok(row);
+ assert.ok(row[1].includes(lang==="hu"?"Az előzetesben ingyenes":"Free in the preview"));
+ assert.doesNotMatch(studio,/Exported videos are silent|Az exportált videók hang nélküliek/);
 });

@@ -1,6 +1,7 @@
 import { muxMp4, pickH264Config, framePlan } from "./mp4mux.mjs";
 import { outputSize } from "./engine.mjs";
 import { renderFrame } from "./renderer.mjs";
+import { hasAudio, generateSoundtrack, pickAudioConfig, encodeAudio, toAudioBuffer, AUDIO_BITRATE } from "./audio.mjs";
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 export class Cancelled extends Error { constructor(){super("cancelled");} }
@@ -9,10 +10,18 @@ export async function renderVideo(type,p,images,{resolution=720,fps=30,onProgres
   const {width,height}=outputSize(p.aspect,resolution);
   const c=document.createElement("canvas");c.width=width;c.height=height;
   const g=c.getContext("2d",{alpha:false});
-  let encoder=null,stream=null;
+  let encoder=null,stream=null,audioCtx=null,audioSource=null;
   const check=()=>{if(signal.cancelled)throw new Cancelled();};
   try {
     check();
+    const withAudio=hasAudio(p);
+    let resumed=null;
+    if(withAudio&&type==="webm"){
+      const AC=globalThis.AudioContext||globalThis.webkitAudioContext;
+      if(!AC)throw new Error("unsupported_webm_audio");
+      audioCtx=new AC({sampleRate:48000});
+      resumed=audioCtx.resume();resumed.catch(()=>{});
+    }
     if(type==="mp4") {
       if(typeof VideoEncoder==="undefined"||typeof VideoFrame==="undefined")throw new Error("unsupported_mp4");
       const config=await pickH264Config(width,height,fps);
@@ -29,6 +38,15 @@ export async function renderVideo(type,p,images,{resolution=720,fps=30,onProgres
         error(e){failure=e;}
       });
       const plan=framePlan(p.duration,fps);
+      let encodedAudio=null;
+      if(withAudio){
+        const ac=typeof AudioData!=="undefined"?await pickAudioConfig():null;
+        check();
+        if(!ac)throw new Error("unsupported_mp4_audio");
+        const pcm=await generateSoundtrack({...p,duration:plan.count/fps},check);
+        encodedAudio=await encodeAudio(pcm,ac,check);
+        check();
+      }
       encoder.configure(config);
       for(let i=0;i<plan.count;i++){
         check();if(failure)throw failure;
@@ -42,25 +60,47 @@ export async function renderVideo(type,p,images,{resolution=720,fps=30,onProgres
       if(failure)throw failure;
       if(!description||samples.length!==plan.count)throw new Error("incomplete");
       onProgress(1);
-      return new Blob([muxMp4({width,height,fps,description,samples})],{type:"video/mp4"});
+      return new Blob([muxMp4({width,height,fps,description,samples,audio:encodedAudio})],{type:"video/mp4"});
     }
     if(type!=="webm")throw new Error("Unknown export format.");
     if(typeof MediaRecorder==="undefined"||!c.captureStream)throw new Error("unsupported_webm");
-    const mime=["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"].find(m=>MediaRecorder.isTypeSupported(m));
+    const mime=(withAudio?["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]:["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"]).find(m=>MediaRecorder.isTypeSupported(m));
     if(!mime)throw new Error("unsupported_webm");
+    let pcm=null;
+    if(withAudio){
+      pcm=await generateSoundtrack(p,check);
+      const deadline=performance.now()+5000;
+      while(audioCtx.state!=="running"){
+        check();
+        if(performance.now()>deadline)throw new Error("unsupported_webm_audio");
+        await Promise.race([resumed,sleep(30)]);
+        if(audioCtx.state!=="running")await sleep(30);
+      }
+      check();
+    }
     renderFrame(g,p,0,images);
     stream=c.captureStream(fps);
-    const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:Math.min(16000000,Math.round(width*height*fps*.12))});
+    if(withAudio){
+      const dest=audioCtx.createMediaStreamDestination();
+      dest.channelCount=2;
+      audioSource=audioCtx.createBufferSource();
+      audioSource.buffer=toAudioBuffer(audioCtx,pcm);
+      audioSource.connect(dest);
+      stream=new MediaStream([...stream.getTracks(),...dest.stream.getTracks()]);
+    }
+    const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:Math.min(16000000,Math.round(width*height*fps*.12)),...(withAudio?{audioBitsPerSecond:AUDIO_BITRATE}:{})});
     const chunks=[];
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
     const done=new Promise((resolve,reject)=>{rec.onstop=resolve;rec.onerror=e=>reject(e.error||new Error("recording"));});
     done.catch(()=>{});
     rec.start(200);
+    if(audioSource)audioSource.start();
     const started=performance.now();
+    const audioStarted=audioCtx?audioCtx.currentTime:0;
     try{
       while(true){
         check();
-        const elapsed=(performance.now()-started)/1000;
+        const elapsed=audioCtx&&audioCtx.state==="running"?Math.max(0,audioCtx.currentTime-audioStarted):(performance.now()-started)/1000;
         renderFrame(g,p,Math.min(elapsed,p.duration),images);
         onProgress(Math.min(1,elapsed/p.duration));
         if(elapsed>=p.duration)break;
@@ -77,7 +117,9 @@ export async function renderVideo(type,p,images,{resolution=720,fps=30,onProgres
     return blob;
   } finally {
     try{if(encoder&&encoder.state!=="closed")encoder.close();}catch{}
+    try{audioSource?.stop();}catch{}
     if(stream)stream.getTracks().forEach(t=>t.stop());
+    if(audioCtx&&audioCtx.state!=="closed"){try{await audioCtx.close();}catch{}}
   }
 }
 

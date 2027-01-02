@@ -4,6 +4,7 @@ import { CLUBS_KEY, CLUB_BACKUP_LIMIT, clubKey, captureClub, readClubs, writeClu
 import { renderFrame, toAnimatedSVG } from "./renderer.mjs";
 import { prepareBatch, buildBatch, mainFrameTime } from "./batch.mjs";
 import { renderVideo, compressImage, loadImage, canvasBlob, Cancelled } from "./export.mjs";
+import { normalizeAudio, hasAudio, generateSoundtrack, toAudioBuffer } from "./audio.mjs";
 
 const $=id=>document.getElementById(id);
 const lang=document.body.dataset.lang==="hu"?"hu":"en";
@@ -26,6 +27,8 @@ const errors={
  csv_limit:L("CSV can contain up to 50 matches.","A CSV legfeljebb 50 mérkőzést tartalmazhat."),
  unsupported_mp4:L("MP4 encoding is not supported here. Try WebM.","Itt nem támogatott az MP4-kódolás. Próbáld a WebM formátumot."),
  unsupported_webm:L("WebM recording is not supported here. Try MP4.","Itt nem támogatott a WebM-felvétel. Próbáld az MP4 formátumot."),
+ unsupported_mp4_audio:L("This browser cannot add sound to MP4. Try WebM or choose No sound.","Ez a böngésző nem tud hangot adni az MP4-hez. Próbáld a WebM formátumot, vagy válaszd a Hang nélkül lehetőséget."),
+ unsupported_webm_audio:L("Could not record sound in WebM. Try MP4 or choose No sound.","Nem sikerült hangot rögzíteni a WebM-fájlba. Próbáld az MP4 formátumot, vagy válaszd a Hang nélkül lehetőséget."),
  incomplete:L("The browser returned an incomplete video. Please try again.","A böngésző hiányos videót adott vissza. Próbáld újra.")
 };
 function status(text,error=false){$("status").textContent=text;$("status").classList.toggle("error",error);}
@@ -53,6 +56,10 @@ function syncForm(){
  $("events").value=eventsToText(project.events);
  $("players").value=(project.players||[]).join("\n");
  $("watermark").checked=project.watermark!==false;
+ const audio=normalizeAudio(project.audio);
+ $("audio-mode").value=audio.mode;
+ $("audio-volume").value=String(audio.volume);
+ $("audio-effects").checked=audio.mode==="effects"||audio.effects;
  updateVisibility();
 }
 function updateVisibility(){
@@ -60,6 +67,12 @@ function updateVisibility(){
  document.querySelectorAll("[data-show]").forEach(e=>e.hidden=e.dataset.show!==project.mode);
  document.querySelectorAll("[data-remove]").forEach(e=>e.hidden=!project[e.dataset.remove]);
  $("watermark-pitch").hidden=project.watermark!==false;
+ const au=normalizeAudio(project.audio);
+ $("audio-volume-value").textContent=au.volume+"%";
+ $("audio-volume").disabled=au.mode==="none";
+ $("audio-effects").disabled=au.mode==="none"||au.mode==="effects";
+ $("audio-effects").checked=au.mode==="effects"||au.effects;
+ $("audio-preview").disabled=au.mode==="none"||busy;
 }
 function persist(){
  try{localStorage.setItem(STORE,JSON.stringify(validateProject(project)));}catch{
@@ -72,6 +85,7 @@ async function decodeImages(p){
  return out;
 }
 async function setProject(p,opts={}){
+ if(audioPreviewActive)setPlaying(false);
  // Importált, nem teljes adatok is előnézhetők; az export validál.
  project={...sampleProject(lang),...p};
  syncForm();
@@ -93,6 +107,8 @@ function readForm(){
  project.events=parseEvents($("events").value);
  project.players=$("players").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,12);
  project.watermark=$("watermark").checked;
+ const audioForm=normalizeAudio({mode:$("audio-mode").value,volume:Number($("audio-volume").value),effects:$("audio-mode").value==="effects"?normalizeAudio(project.audio).effects:$("audio-effects").checked});
+ if(project.audio||audioForm.mode!=="none")project.audio=audioForm;
 }
 function previewProject(){
  // Az érvénytelen pontszámokat az előnézetben nullával helyettesítjük, de exportálni nem engedjük.
@@ -101,6 +117,7 @@ function previewProject(){
  return p;
 }
 function changed(notify=true){
+ if(audioPreviewActive)setPlaying(false);
  let error=null;
  try{validateProject(project);valid=true;}catch(e){valid=false;error=e;}
  const size=outputSize(project.aspect,720);
@@ -130,7 +147,68 @@ function draw(){
  $("seek").value=String(time);
  $("time-label").textContent=time.toFixed(1)+" / "+project.duration.toFixed(1)+" s";
 }
+let previewCtx=null,previewSource=null,previewVersion=0,previewCache=null,audioPreviewActive=false;
+let previewClock=null;
+function audioStatus(text){$("audio-status").textContent=text;}
+function updateAudioButton(){
+ const on=audioPreviewActive;
+ $("audio-preview").textContent=on?L("Stop listening","Meghallgatás leállítása"):L("Listen from the beginning","Meghallgatás az elejétől");
+ $("audio-preview").setAttribute("aria-pressed",String(on));
+}
+function stopAudioPreview(){
+ previewVersion++;
+ audioPreviewActive=false;previewClock=null;
+ if(previewSource){try{previewSource.stop();}catch{}try{previewSource.disconnect();}catch{}previewSource=null;}
+ if(previewCtx){const c=previewCtx;previewCtx=null;c.close().catch(()=>{});}
+ updateAudioButton();
+ audioStatus("");
+}
+async function startAudioPreview(from){
+ stopAudioPreview();
+ if(busy||!hasAudio(project))return;
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC){setPlaying(false);audioStatus(L("This browser cannot play the sound preview.","Ez a böngésző nem tudja lejátszani a hangos előnézetet."));return;}
+ const version=previewVersion;
+ try{
+  previewCtx=new AC({sampleRate:48000});
+  const ctx=previewCtx;
+  const resumed=ctx.resume();resumed.catch(()=>{});
+  audioPreviewActive=true;updateAudioButton();
+  audioStatus(L("Preparing sound…","Hang előkészítése…"));
+  const p=previewProject();
+  const key=JSON.stringify([p.audio,p.duration,p.mode,p.sport,p.events,p.players,p.homeScore,p.awayScore]);
+  const pcm=previewCache?.key===key?previewCache.pcm:await generateSoundtrack(p);
+  if(version!==previewVersion)return;
+  previewCache={key,pcm};
+  await resumed;
+  if(version!==previewVersion)return;
+  const source=ctx.createBufferSource();
+  source.buffer=toAudioBuffer(ctx,pcm);
+  source.connect(ctx.destination);
+  previewSource=source;
+  time=Math.max(0,Math.min(project.duration,from));
+  source.start(0,Math.min(time,project.duration));
+  previewClock={ctx,start:ctx.currentTime,from:time};
+  last=performance.now();
+  audioStatus(L("Playing with sound.","Lejátszás hanggal."));
+ }catch(e){
+  if(version!==previewVersion)return;
+  setPlaying(false);
+  audioStatus(L("Could not play the sound preview.","Nem sikerült lejátszani a hangos előnézetet."));
+ }
+}
+$("audio-preview").addEventListener("click",()=>{
+ if(busy)return;
+ if(audioPreviewActive){setPlaying(false);return;}
+ setPlaying(false);
+ time=0;draw();
+ setPlaying(true);
+ startAudioPreview(0);
+});
+window.addEventListener("pagehide",()=>stopAudioPreview());
+
 function setPlaying(on){
+ if(!on)stopAudioPreview();
  playing=on;
  $("play").textContent=on?"❚❚":"▶";
  $("play").setAttribute("aria-label",on?L("Pause","Szünet"):L("Play","Lejátszás"));
@@ -140,7 +218,9 @@ function seek(t){setPlaying(false);time=Math.max(0,Math.min(project.duration,Num
 
 function loop(now){
  if(playing){
- time+=(now-last)/1000;
+ if(audioPreviewActive){
+  if(previewClock)time=previewClock.from+Math.max(0,previewClock.ctx.currentTime-previewClock.start);
+ }else time+=(now-last)/1000;
  if(time>=project.duration){time=project.duration;setPlaying(false);}
  draw();
  }
@@ -164,7 +244,7 @@ document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",(
  time=mainTime();changed(true);
 }));
 $("load-sample").addEventListener("click",async()=>{
- const style={theme:project.theme,aspect:project.aspect,duration:project.duration};
+ const style={theme:project.theme,aspect:project.aspect,duration:project.duration,...(project.audio?{audio:normalizeAudio(project.audio)}:{})};
  await setProject({...sampleProject(lang,project.mode,$("sport").value),...style});
  status(L("Sample match loaded.","Mintamérkőzés betöltve."));
 });
@@ -422,12 +502,17 @@ function openClubsFromHash(){
   $("club-kits").open=true;
   $("club-kits").scrollIntoView({behavior:"instant",block:"start"});
  }
+ if(location.hash==="#audio-settings"){
+  $("audio-settings").scrollIntoView({behavior:"instant",block:"start"});
+ }
 }
 window.addEventListener("hashchange",openClubsFromHash);
 
 $("play").addEventListener("click",()=>{
+ if(busy&&hasAudio(project))return;
  if(!playing&&time>=project.duration)time=0;
  setPlaying(!playing);
+ if(playing&&hasAudio(project))startAudioPreview(time);
 });
 $("seek").addEventListener("input",()=>seek($("seek").value));
 
@@ -522,6 +607,7 @@ function lock(on){
  $("save-project").disabled=on||!valid;
  $("cancel").hidden=!on;$("progress").hidden=!on;
  $("resolution").disabled=on;
+ $("audio-preview").disabled=on||!project||!hasAudio(project);
  updateBatch();
 }
 async function exportVideo(type){

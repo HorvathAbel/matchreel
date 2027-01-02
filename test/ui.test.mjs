@@ -609,4 +609,173 @@ test("UI: sports landing pages support mobile, FAQs, language switching and pric
   await ev("localStorage.clear()");
 });
 
+
+function decodeMedia(bytes,ext){
+ const dir=mkdtempSync(join(tmpdir(),"matchreel-audio-"));
+ try{
+  const f=join(dir,"video."+ext);writeFileSync(f,bytes);
+  const info=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json",f],{encoding:"utf8"}));
+  const audio=info.streams.find(s=>s.codec_type==="audio");
+  let level=0;
+  if(audio){
+   const pcm=execFileSync("ffmpeg",["-v","error","-i",f,"-map","0:a:0","-ac","1","-ar","8000","-f","f32le","pipe:1"],{maxBuffer:20*1024*1024});
+   let sum=0;
+   const count=Math.floor(pcm.length/4);
+   for(let i=0;i<count;i++){const x=pcm.readFloatLE(i*4);assert.ok(Number.isFinite(x));sum+=x*x;}
+   level=Math.sqrt(sum/Math.max(1,count));
+  }
+  return {info,audio,video:info.streams.find(s=>s.codec_type==="video"),level};
+ }finally{rmSync(dir,{recursive:true,force:true});}
+}
+const audioFresh=async(path="/")=>{await open(path);await ev("localStorage.clear();sessionStorage.clear()");await reset();await set("duration","6");await set("resolution","720");};
+const checkbox=(id,value)=>ev("(()=>{const e=document.getElementById("+JSON.stringify(id)+");e.checked="+value+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+
+test("UI: audio controls, synchronized preview, persistence and project import",async()=>{
+ await audioFresh();
+ assert.equal((await get()).audio,undefined);
+ assert.equal(await ev("document.getElementById('audio-preview').disabled"),true);
+ await ev(`(()=>{window.__audioStarts=[];const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){const e={offset:args[1]||0,duration:this.buffer.duration,stopped:false};window.__audioStarts.push(e);const stop=this.stop;this.stop=function(...a){e.stopped=true;return stop.apply(this,a);};return start.apply(this,args);};window.__restoreAudio=()=>{AudioBufferSourceNode.prototype.start=start;};})()`);
+ try{
+  await set("audio-mode","arena");
+  await set("audio-volume","55","input");
+  await checkbox("audio-effects",false);
+  assert.deepEqual((await get()).audio,{mode:"arena",volume:55,effects:false});
+  assert.equal(await ev("document.getElementById('audio-volume-value').textContent"),"55%");
+  await click("audio-preview");
+  await waitFor("window.__audioStarts.length===1 && matchreel.getTime()>.2");
+  assert.equal(await ev("window.__audioStarts[0].offset"),0);
+  assert.equal(await ev("window.__audioStarts[0].duration"),6);
+  assert.equal(await ev("document.getElementById('audio-preview').getAttribute('aria-pressed')"),"true");
+  await click("audio-preview");
+  assert.equal(await ev("window.__audioStarts[0].stopped"),true);
+  await ev("matchreel.seek(2)");
+  await click("play");
+  await waitFor("window.__audioStarts.length===2");
+  assert.equal(await ev("window.__audioStarts[1].offset"),2);
+  await ev("document.getElementById('home').dispatchEvent(new Event('change',{bubbles:true}))");
+  assert.equal(await ev("window.__audioStarts[1].stopped"),true);
+  await ev("document.getElementById('audio-preview').click();document.getElementById('audio-preview').click()");
+  await sleep(250);
+  assert.equal(await ev("window.__audioStarts.length"),2);
+  const saved=await exported("save-project");
+  assert.deepEqual(JSON.parse(saved.bytes).audio,{mode:"arena",volume:55,effects:false});
+  await open("/");
+  assert.deepEqual((await get()).audio,{mode:"arena",volume:55,effects:false});
+  await click("load-sample");
+  await sleep(100);
+  assert.deepEqual((await get()).audio,{mode:"arena",volume:55,effects:false});
+  await open("/");
+  await importBase64Json(JSON.stringify(sampleProject()));
+  assert.equal(await ev("document.getElementById('audio-mode').value"),"none");
+  await importBase64Json(saved.bytes.toString());
+  assert.equal(await ev("document.getElementById('audio-mode').value"),"arena");
+  await click("language-switch");
+  await waitFor("location.pathname==='/hu/' && !!window.matchreel?.ready");
+  assert.deepEqual((await get()).audio,{mode:"arena",volume:55,effects:false});
+ }finally{await ev("window.__restoreAudio?.()");}
+});
+
+test("UI: MP4 export contains audible music and effects, and can return to silent",async()=>{
+ await audioFresh();
+ await set("audio-mode","anthem");
+ const d=await exported("export-mp4");
+ const m=decodeMedia(d.bytes,"mp4");
+ assert.equal(m.video.codec_name,"h264");
+ assert.equal(Number(m.video.nb_frames),180);
+ assert.ok(m.audio,"MP4 has an audio stream");
+ assert.ok(["aac","opus"].includes(m.audio.codec_name),m.audio.codec_name);
+ assert.equal(m.audio.channels,2);
+ assert.ok(Math.abs(Number(m.audio.duration)-6)<.25,"audio duration "+m.audio.duration);
+ assert.ok(m.level>.02,"audible RMS "+m.level);
+ await set("audio-mode","none");
+ const silent=decodeMedia((await exported("export-mp4")).bytes,"mp4");
+ assert.equal(silent.audio,undefined);
+});
+
+test("UI: Opus fallback and unsupported MP4 audio handling",async()=>{
+ await audioFresh();
+ await set("audio-mode","effects");
+ await ev("(()=>{window.__originalAudioSupport=AudioEncoder.isConfigSupported;window.__allowAudioFallback=true;AudioEncoder.isConfigSupported=function(c){if(c.codec!=='opus'||!window.__allowAudioFallback)return Promise.resolve({supported:false,config:c});return window.__originalAudioSupport.call(AudioEncoder,c);};})()");
+ try{
+  const m=decodeMedia((await exported("export-mp4")).bytes,"mp4");
+  assert.equal(m.audio?.codec_name,"opus");
+  assert.ok(m.level>.003,"audible effects RMS "+m.level);
+  await ev("window.__allowAudioFallback=false");
+  const n=await ev("window.__downloads.length");
+  await click("export-mp4");
+  await waitFor("document.getElementById('status').classList.contains('error')");
+  assert.match(await ev("document.getElementById('status').textContent"),/cannot add sound to MP4/);
+  assert.equal(await ev("window.__downloads.length"),n);
+  assert.equal(await ev("document.getElementById('editor').disabled"),false);
+ }finally{await ev("AudioEncoder.isConfigSupported=window.__originalAudioSupport");}
+});
+
+test("UI: WebM exports and cancels audio recording",async()=>{
+ await audioFresh();
+ await set("audio-mode","calm");
+ await set("aspect","9:16");
+ const m=decodeMedia((await exported("export-webm")).bytes,"webm");
+ assert.equal(m.video.width,720);assert.equal(m.video.height,1280);
+ assert.equal(m.audio?.codec_name,"opus");
+ assert.ok(m.level>.02,"audible WebM RMS "+m.level);
+ const n=await ev("window.__downloads.length");
+ await click("export-webm");
+ await waitFor("Number(document.getElementById('progress').value)>.05");
+ await click("cancel");
+ await waitFor("!document.getElementById('export-webm').disabled");
+ await sleep(150);
+ assert.equal(await ev("window.__downloads.length"),n);
+ assert.equal(await ev("document.getElementById('audio-preview').disabled"),false);
+});
+
+
+test("UI: Hungarian mobile audio controls and batch ZIP with sound",async()=>{
+ try{
+  await audioFresh("/hu/");
+  await open("/hu/pricing/","static");
+  await ev("document.querySelector('#pricing-audio a').click()");
+  await waitFor("location.pathname==='/hu/' && location.hash==='#audio-settings' && !!window.matchreel?.ready");
+  await reset();
+  await set("duration","6");
+  await set("audio-mode","arena");
+  assert.match(await ev("document.getElementById('audio-title').textContent"),/Zene és hanghatások/);
+  assert.equal(await ev("document.getElementById('audio-preview').textContent"),"Meghallgatás az elejétől");
+  await click("audio-preview");
+  await waitFor("document.getElementById('audio-status').textContent==='Lejátszás hanggal.'");
+  await click("audio-preview");
+  await ev("document.getElementById('audio-settings').scrollIntoView({block:'center'})");
+  await shot("audio-desktop-hu");
+  for(const width of [320,390]){
+   await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:true});
+   await ev("document.getElementById('audio-settings').scrollIntoView({block:'start'})");
+   await sleep(100);
+   assert.equal(await ev("document.documentElement.scrollWidth<=window.innerWidth"),true,"width "+width);
+   assert.equal(await ev("(()=>{const r=document.getElementById('audio-settings').getBoundingClientRect();return [...document.querySelectorAll('#audio-settings input,#audio-settings select,#audio-settings button')].every(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.left>=r.left&&b.right<=r.right;});})()"),true);
+  }
+  await shot("audio-mobile-hu");
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+  await open("/");
+  await reset();
+  await upload("csv","audio-round.csv",["home,away,home_score,away_score","Audio Alpha,Audio Beta,3,0","Audio Gamma,Audio Delta,,"].join(String.fromCharCode(10)),"text/csv");
+  await waitFor("!document.getElementById('batch-export').hidden && !document.getElementById('batch-start').disabled");
+  await set("duration","6");
+  await set("audio-mode","anthem");
+  await set("batch-format","mp4");
+  await click("batch-all");
+  const files=readZip((await exported("batch-start")).bytes);
+  const videos=[...files].filter(([name])=>name.endsWith(".mp4"));
+  assert.equal(videos.length,2);
+  for(const [,bytes] of videos){
+   const m=decodeMedia(bytes,"mp4");
+   assert.ok(m.audio,"batch video has audio");
+   assert.ok(m.level>.02,"batch audio RMS "+m.level);
+  }
+ }finally{
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+  await open("/");
+  await ev("localStorage.clear();sessionStorage.clear()");
+  await reset();
+ }
+});
+
 test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));

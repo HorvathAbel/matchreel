@@ -13,14 +13,15 @@ Böngészőben futó mérkőzésvideó-készítő sportegyesületeknek, edzőkne
 - Klublogók, háttérfotó, csapatszínek, támogató, négy stílus és négy képarány.
 - Legfeljebb 20 mentett klubcsomag a böngészőben: csapatnév, szín, logó, támogató, stílus és kezdőcsapat. Hazai vagy vendégcsapatként alkalmazható, importáláskor automatikusan felismerhető, és JSON-fájlba menthető.
 - Angol és magyar kezelőfelület és videófeliratok.
-- Export: hang nélküli MP4 (WebCodecs H.264), WebM, PNG, animált SVG, posztszöveg és projekt JSON.
+- Export: MP4 (WebCodecs H.264), WebM, PNG, animált SVG, posztszöveg és projekt JSON.
+- Választható beépített zene és jelenethez illő hanghatások MP4- és WebM-videókhoz, kötegelt exportban is. Három helyben generált zene, csak hanghatások mód, állítható hangerő és szinkronizált hangos előnézet. Alapértelmezés szerint a videók hang nélküliek. A tervezett Pro csomag része, az előzetesben ingyenes.
 - Árazási oldal tervezett Pro és Klub csomagokkal. Fizetés nincs bekötve; az érdeklődés csak a böngészőben mentődik.
 - A beépített minták kitalált adatok.
 
 ## Parancsok
 
 - `npm run build` — statikus oldal építése a `dist/` mappába.
-- `npm test` — egységtesztek, HTTP-tesztek és headless Chrome UI-tesztek (Google Chrome és ffprobe szükséges).
+- `npm test` — egységtesztek, HTTP-tesztek és headless Chrome UI-tesztek (Google Chrome, ffprobe és ffmpeg szükséges).
 - `npm run serve` — helyi kiszolgálás: http://127.0.0.1:4231.
 - Élő oldal tesztje: `TEST_BASE_URL=https://matchreel-studio.vercel.app npm test`.
 

@@ -128,7 +128,7 @@ export function sportContent(page, lang) {
   const faqs = [
     ...c.faq,
     [L("Which formats can I download?", "Milyen formátumokban tölthetem le a videót?"),
-     L("Download MP4, WebM, PNG or animated SVG. Choose square (1:1), vertical (9:16), landscape (16:9) or portrait (4:5). Videos are 6, 9, 12 or 15 seconds long and have no sound.", "MP4-, WebM-, PNG- vagy animált SVG-fájlt tölthetsz le. Választhatsz négyzetes (1:1), függőleges (9:16), fekvő (16:9) vagy álló (4:5) képarányt. A videók 6, 9, 12 vagy 15 másodpercesek és hang nélküliek.")],
+     L("Download MP4, WebM, PNG or animated SVG. Choose square (1:1), vertical (9:16), landscape (16:9) or portrait (4:5). Videos are 6, 9, 12 or 15 seconds long. MP4 and WebM videos can include optional built-in music and scene sound effects.", "MP4-, WebM-, PNG- vagy animált SVG-fájlt tölthetsz le. Választhatsz négyzetes (1:1), függőleges (9:16), fekvő (16:9) vagy álló (4:5) képarányt. A videók 6, 9, 12 vagy 15 másodpercesek. Az MP4- és WebM-videókhoz választható beépített zene és jelenethez illő hanghatás.")],
     [L("Can I create videos for an entire round?", "Elkészíthetem egy teljes forduló videóit?"),
      L("Yes. Import up to 50 matches from a CSV file, select the ones you need and download them together in a ZIP file. Saved club kits can apply each team's branding automatically.", "Igen. CSV-fájlból legfeljebb 50 mérkőzést tölthetsz be, kijelölheted a szükségeseket, és egyetlen ZIP-fájlban letöltheted őket. A mentett klubcsomagok automatikusan alkalmazhatják az egyes csapatok arculatát.")],
     [L("Is it free, and are my images uploaded?", "Ingyenes, és feltöltésre kerülnek a képeim?"),

@@ -4,6 +4,18 @@ export const MODES = ["result", "fixture", "lineup"];
 export const THEMES = ["stadium", "paper", "neon", "broadcast"];
 export const ASPECTS = ["1:1", "9:16", "16:9", "4:5"];
 export const DURATIONS = [6, 9, 12, 15];
+export const AUDIO_MODES = ["none", "arena", "anthem", "calm", "effects"];
+
+export function normalizeAudio(input = {}) {
+  const a = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const v = a.volume === null || a.volume === undefined || a.volume === "" ? 70 : Number(a.volume);
+  return {
+    mode: AUDIO_MODES.includes(a.mode) ? a.mode : "none",
+    volume: Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 70,
+    effects: a.effects !== false
+  };
+}
+export const hasAudio = p => normalizeAudio(p?.audio).mode !== "none";
 
 export function outputSize(aspect = "1:1", resolution = 720) {
   const r = Number(resolution) === 1080 ? 1080 : 720;
@@ -148,6 +160,8 @@ export function validateProject(input) {
     homeLogo: imageData(input.homeLogo), awayLogo: imageData(input.awayLogo), photo: imageData(input.photo),
     watermark: input.watermark !== false
   };
+  // Keep legacy silent projects unchanged unless audio settings were chosen.
+  if (input.audio !== undefined && input.audio !== null) p.audio = normalizeAudio(input.audio);
   if (!p.home || !p.away) throw new Error("missing_team");
   if (p.mode === "result") {
     p.homeScore = score(input.homeScore); p.awayScore = score(input.awayScore);
