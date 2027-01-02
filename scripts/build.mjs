@@ -6,6 +6,7 @@ import { clubsMarkup } from "./clubs-markup.mjs";
 import { batchMarkup } from "./batch-markup.mjs";
 import { audioMarkup } from "./audio-markup.mjs";
 import { SPORT_PAGES, sportPage, previewPath, sportPreview } from "./sport-pages.mjs";
+import { landingFaqContent } from "./landing-faqs.mjs";
 
 const root=join(dirname(fileURLToPath(import.meta.url)),"..");
 const dist=join(root,"dist");
@@ -169,8 +170,10 @@ for(const [lang,list,other] of [["en",seoEn,seoHu],["hu",seoHu,seoEn]]){
  const L=(en,hu)=>lang==="hu"?hu:en;
  const href=home(lang)+"?sport="+s.sport+"&mode="+s.mode+"#studio";
  const pair=lang==="hu"?[other[i].path+"/",s.path+"/"]:[s.path+"/",other[i].path+"/"];
+ const faq=landingFaqContent(s,lang,SITE);
  layout({lang,path:s.path+"/",alternates:pair,title:s.title+" — MatchReel",description:s.description,
- body:'<section class="page-head seo"><p class="eyebrow">MATCHREEL · '+esc(WORDS[lang].sports[s.sport])+'</p><h1>'+esc(s.title)+'</h1><p class="lead">'+esc(s.description)+'</p><a id="template-cta" class="btn primary" href="'+href+'">'+L("Try this template","Sablon kipróbálása")+' →</a></section><section class="cards">'+s.points.map((p,j)=>'<article><span class="num">0'+(j+1)+'</span><p>'+esc(p)+'</p></article>').join("")+'</section>'});
+ jsonld:faq.jsonld,
+ body:'<section class="page-head seo"><p class="eyebrow">MATCHREEL · '+esc(WORDS[lang].sports[s.sport])+'</p><h1>'+esc(s.title)+'</h1><p class="lead">'+esc(s.description)+'</p><a id="template-cta" class="btn primary" href="'+href+'">'+L("Try this template","Sablon kipróbálása")+' →</a></section><section class="cards">'+s.points.map((p,j)=>'<article><span class="num">0'+(j+1)+'</span><p>'+esc(p)+'</p></article>').join("")+'</section>'+faq.html});
  });
 }
 for(const page of SPORT_PAGES)for(const lang of ["en","hu"]){

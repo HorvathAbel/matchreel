@@ -778,4 +778,44 @@ test("UI: Hungarian mobile audio controls and batch ZIP with sound",async()=>{
  }
 });
 
+for (const lang of ["en", "hu"]) test("UI: original landing FAQs open on desktop and mobile (" + lang + ")", async () => {
+  const paths = lang === "en"
+    ? ["/football-match-result-video/", "/tennis-padel-match-video/", "/matchday-lineup-video/"]
+    : ["/merkozesvideo-keszites/", "/tenisz-padel-merkozesvideo/", "/kezdocsapat-merkozesnap-video/"];
+  try {
+    for (const width of [1440, 390, 320]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: width === 1440 ? 1100 : 844, deviceScaleFactor: 1, mobile: width !== 1440 });
+      for (const path of paths) {
+        await open(path, true);
+        const result = await ev(`(() => {
+          const faq=document.getElementById("faq");
+          const items=[...faq.querySelectorAll("details")];
+          const initial=items.every(d=>!d.open);
+          items[0].querySelector("summary").click();
+          items.slice(1).forEach(d=>d.open=true);
+          faq.scrollIntoView();
+          const ld=JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent)["@graph"].find(x=>x["@type"]==="FAQPage");
+          return {
+            lang:document.documentElement.lang,
+            initial,
+            count:items.length,
+            opened:items.every(d=>d.open&&d.querySelector("p").getBoundingClientRect().height>0),
+            matches:items.every((d,i)=>d.querySelector("summary").textContent===ld.mainEntity[i].name&&d.querySelector("p").textContent===ld.mainEntity[i].acceptedAnswer.text),
+            overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth
+          };
+        })()`);
+        assert.equal(result.lang, lang, path);
+        assert.equal(result.initial, true, path);
+        assert.equal(result.count, 5, path);
+        assert.equal(result.opened, true, path);
+        assert.equal(result.matches, true, path);
+        assert.ok(result.overflow <= 1, path + " overflow at " + width + ": " + result.overflow);
+        if (path === paths[0] && width !== 320) await shot("iteration6-faq-" + lang + "-" + width);
+      }
+    }
+  } finally {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+  }
+});
+
 test("UI: no uncaught browser errors",()=>assert.deepEqual(errors,[]));
