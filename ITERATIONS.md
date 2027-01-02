@@ -48,3 +48,15 @@
 - Tesztek: 6 új egységteszt, 14 új HTTP-teszt és 3 új headless Chrome UI-teszt. `npm run build && npm test` — **90/90 sikeres** (28 egységteszt + 33 build/HTTP + 29 headless Chrome UI). A mobil ellenőrzés 320 és 390 képpontos szélességen is lefutott; asztali és mobil képernyőkép ellenőrizve.
 - Feltöltés és deploy: helyi commit `77f9258`, GitHub connectorral (user-github-xai) a `main` ágra feltöltve: `6afb2c7e5ab6fe8c7ac9e7647985dad9d75ad94a`. Vercel Hobby, automatikus production deployment `dpl_FXREJD1PqekTTYfuVbj23yH87dQi`, READY: https://matchreel-studio.vercel.app/ . Az élő build mind a 36 fájlja HTTP 200-at adott és bájtra egyezett a helyi builddel; élő tesztek: **90/90 sikeres**.
 - Következő lépések: beépített zene és hanghatások; játékosfotós jelenetek; GYIK és strukturált adatok a korábbi hat SEO oldalra; valódi várólista csak Ábel jóváhagyásával.
+
+## 5. iteráció · 2027-01-02 (szombat) · Beépített zene és jelenethez illő hanghatások
+
+- Kiinduló állapot: az élő oldal HTTP 200-at adott; a helyi `npm run build && npm test` sikeres volt (90/90). A videók addig csak hang nélkül voltak exportálhatók.
+- Változás: az angol és magyar stúdióban három, a böngészőben generált eredeti zene választható (Aréna ritmus, Stadioni himnusz, Nyugodt), vagy csak hanghatások. A hangerő állítható, a hanghatások kikapcsolhatók. A hang eleje felúszik, a vége elhalkul.
+- A hanghatások a nyitányt, az eredmény felfedését, a mérkőzés pillanatait, a kezdőcsapat játékosait és a zárást követik. Labdarúgásnál és futsalnál a nyitányban sípszó hallható.
+- A hangos előnézet szinkronban fut a videóval. A beállítások a projektben mentődnek; a régi projektek hang nélküliek maradnak, és az alapértelmezett export továbbra is hang nélküli.
+- MP4-export AAC-hanggal, ennek hiányában Opus-hanggal; WebM-export Opus-hanggal. A kötegelt ZIP-export videói is átveszik a hangbeállításokat. Ha a böngésző nem tud hangot kódolni, a program hibaüzenetet ad, nem tölt le észrevétlenül néma videót.
+- Az angol és magyar árazási oldal jelzi, hogy a tervezett Pro része az ingyenes előzetesben kipróbálható, és közvetlenül a stúdió hangbeállításaira hivatkozik. Fizetés továbbra sincs bekötve.
+- Tesztek: 5 új egységteszt, 2 új HTTP-teszt és 5 új headless Chrome UI-teszt. `npm run build && npm test` — **102/102 sikeres** (33 egységteszt + 35 build/HTTP + 34 headless Chrome UI). A tesztek az exportált fájlok dekódolt hangját is ellenőrzik. Asztali és mobil képernyőkép, valamint a mobil elrendezés 320 és 390 képpontos szélességen ellenőrizve.
+- Feltöltés és deploy: helyi commit `bab1bfd`, GitHub connectorral (user-github-xai) a `main` ágra feltöltve: `2f9f769f0c04436862fc02fdae26f3d9a5c62538`. Vercel Hobby, automatikus production deployment `dpl_FL8gs3voP39Ws9Wd6kaV1ZVmbHPS`, READY: https://matchreel-studio.vercel.app/ . Az élő build mind a 37 fájlja HTTP 200-at adott és bájtra egyezett a helyi builddel; élő tesztek: **102/102 sikeres**.
+- Következő lépések: játékosfotós jelenetek és tornaszintű táblázatos zárójelenet; GYIK és strukturált adatok a korábbi hat SEO oldalra; export ellenőrzése Safariban és Firefoxban; valódi várólista csak Ábel jóváhagyásával.
